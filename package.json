@@ -1,0 +1,8 @@
+{
+  "name": "workreport-automation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Google Sheets-based work collection, approval and Smartsheet reporting pilot",
+  "engines": {"node": ">=22"},
+  "scripts": {"test": "node scripts/run-tests.mjs"}
+}

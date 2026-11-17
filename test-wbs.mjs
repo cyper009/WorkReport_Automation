@@ -1,0 +1,12 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('apps-script/Wbs.gs','utf8'),ctx);
+const columns=['A_Time','A_Start','A_End'].map((title,i)=>({title,id:i+1}));
+const remote={columns,rows:[{id:100,cells:[{columnId:1,value:8},{columnId:2,value:'2026-11-17'},{columnId:3,value:'2026-11-17'}]}]};
+const cats=[['100','P','IX.1 | Task','','100']],entry=(id,d,h)=>[id,d,'Gmail','','','','P','IX.1 | Task','업무',h];const cfg={SS_HOURS:'A_Time'};
+assert.equal(ctx.wbsDailyPayload([entry('1','2026-11-17',2),entry('2','2026-11-17',3)],cats,remote,cfg)[0].cells[0].value,5);
+assert.throws(()=>ctx.wbsDailyPayload([entry('1','2026-11-16',2)],cats,remote,cfg));
+assert.throws(()=>ctx.wbsDailyPayload([entry('1','2026-11-17',20),entry('2','2026-11-17',6)],cats,remote,cfg));
+remote.rows[0].cells[0].formula='=SUM(CHILDREN())';assert.throws(()=>ctx.wbsDailyPayload([entry('1','2026-11-17',2)],cats,remote,cfg));
+assert.throws(()=>ctx.parseWeekly('【실적】\n완료\n\n【계획】\n[다음 주 계획을 입력하세요]\n\n【이슈】\n없음'));
+assert.equal(ctx.parseWeekly('【실적】\n완료\n\n【계획】\n계획\n\n【이슈】\n없음').plan,'계획');
+console.log('PASS: daily WBS overwrite=sum, date collision blocked, 24h limit, formula blocked, weekly review sections');

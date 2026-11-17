@@ -1,0 +1,7 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const c=vm.createContext({console});for(const f of ['Code.gs','Wbs.gs','ProjectInput.gs','TaskRegistration.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),c);
+const old=['id','2026-11-13','Gmail','수신','from','title','raw','Project','Task','summary',2,3,'link','검토완료','timestamp'];const actual=old.filter((_,i)=>i!==6);
+const sh={getLastRow:()=>2,getLastColumn:()=>14,getRange(...args){return args.length===2?{getValue:()=> 'Project'}:{getValues:()=>[actual]};}};c.tab=()=>sh;
+c.snapshotTaskId=()=> 'source-id';c.textDate=x=>x;const snap=c.snapshot('2026-11-13','2026-11-13')[0];assert.deepEqual(Array.from(snap).slice(0,11),['id','2026-11-13','Gmail','수신','from','title','Project','Task','summary',2,'검토완료']);assert(c.summary('2026-11-13','2026-11-13').includes('Project / Task | 2h'));
+let written;c.append=(n,r)=>{written=r;};c.matchCategory=()=>null;c.inferProject=()=> 'Project';c.sourceSummary=()=> 'summary';c.addWork('new','date','Gmail','','','subject','secret original',0,'url','Project');assert.equal(written.length,14);assert(!written.includes('secret original'));assert.equal(written[6],'Project');assert.equal(written[8],'summary');assert.equal(written[12],'미검토');
+console.log('PASS: 14-column write, no original persisted, read normalization, unchanged approval snapshot and task/time summary');
