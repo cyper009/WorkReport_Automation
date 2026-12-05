@@ -2,7 +2,7 @@
 
 ## 새 Google Sheet
 
-Google Sheet에서 확장 프로그램 > Apps Script를 열고 apps-script 폴더의 9개 파일을 등록합니다. WorkbookSetup.gs의 initializeWorkbook은 빈 시트에 필요한 탭/헤더를 만들고 누락된 기본 설정만 추가합니다. 기존 내용과 헤더가 다르면 덮어쓰지 않고 중지합니다.
+Google Sheet에서 확장 프로그램 > Apps Script를 열고 apps-script 폴더의 10개 파일을 등록합니다. WorkbookSetup.gs의 initializeWorkbook은 빈 시트에 필요한 탭/헤더를 만들고 누락된 기본 설정만 추가합니다. 기존 내용과 헤더가 다르면 덮어쓰지 않고 중지합니다.
 
 initializeWorkbook 실행 → 설정/프로젝트수신자 입력 → setup 실행 → 시트 새로고침 순서입니다. 이미 현재 구조의 Pilot이 있으면 initializeWorkbook을 생략합니다. 예전 원문 열이 남은 Pilot은 setup에서 열 삭제를 처리하므로 먼저 백업하세요.
 
@@ -42,6 +42,10 @@ Script Properties에는 SMARTSHEET_TOKEN을 직접 등록합니다. CHAT_SCOPE/C
 setupChatInput → testGoogleChat → Smartsheet 분류 가져오기 순서로 확인합니다. 이미지 폴더 오류면 initializeImageStorage를 실행해 기존 폴더를 재사용하거나 실행 계정 소유 폴더를 생성합니다. testImageStorageAccess로 확인합니다. 사이드바를 다시 열어야 최신 Entry.html이 표시됩니다.
 
 실제 승인 전송 계정에는 Smartsheet 행 쓰기 및 최초 WRA_EntryKey 컬럼 생성 권한이 필요합니다. Task/A_Start/A_End/A_Time 컬럼이 있어야 합니다. 새 행은 원본과 같은 계층에 만들고 계획일·담당자·의존관계는 무조건 복사하지 않습니다.
+
+## AI 요약 (선택)
+
+기본값 AI_PROVIDER=OFF에서는 기존 규칙 기반으로 동작합니다. Claude 또는 GPT API 키로 AI를 켜는 절차·주의사항·개인정보 기준은 [AI_REPORTING.md](AI_REPORTING.md)를 따릅니다.
 
 ## 보고서
 

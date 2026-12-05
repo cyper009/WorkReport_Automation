@@ -1,0 +1,98 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+// AI summary/report path with mocked Claude/OpenAI HTTP. No network, no real Google services.
+const fetches=[],events=[];let replies=[];
+const settings={AI_PROVIDER:'ANTHROPIC',AI_MODEL:'claude-opus-5-5',AI_INTERNAL_DOMAINS:'corp.example',GMAIL_QUERY:'',CALENDAR_IDS:''};
+const props={ANTHROPIC_API_KEY:'test-key-not-real'};
+const ctx=vm.createContext({console,Date,JSON,
+  Utilities:{formatDate(d){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);},sleep(){}},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},
+  UrlFetchApp:{fetch(url,params){fetches.push({url,params,body:JSON.parse(params.payload)});const r=replies.shift();return {getResponseCode:()=>r.code||200,getContentText:()=>JSON.stringify(r.json)};}}});
+for(const f of ['Code.gs','Wbs.gs','TaskRegistration.gs','ProjectInput.gs','AiReport.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx);
+// Work rows as rows('업무') returns them (workRecord shape): id,date,source,dir,person,title,'',project,task,summary,hours,cal,url,review,collected
+const work=[
+  ['g1','2026-12-04','Gmail','수신','Kim <kim@vendor.example>','설비 사양 회신','','PJT','설계','설비 사양 회신',2,0,'','검토완료',''],
+  ['g2','2026-12-04','Gmail','발신','lee@corp.example','일정 협의','','PJT','검토','일정 협의',1.5,0,'','검토완료',''],
+];
+const tables={'설정':()=>Object.entries(settings),'업무':()=>work,'승인':()=>[],'휴일':()=>[],'분류':()=>[]};
+ctx.rows=n=>(tables[n]||(()=>[]))();ctx.log=(...x)=>events.push(x);
+const reset=()=>{vm.runInContext('AI_SETTINGS=null;AI_STARTED=0;AI_QUEUE=[];',ctx);fetches.length=0;events.length=0;};
+const msg=data=>({json:{stop_reason:'end_turn',content:[{type:'text',text:JSON.stringify(data)}],usage:{input_tokens:10,output_tokens:5}}});
+
+// 1) OFF keeps the existing rule-based body and makes no call.
+settings.AI_PROVIDER='OFF';reset();
+assert.equal(ctx.reportBody('DAILY','2026-12-04','2026-12-04'),ctx.summary('2026-12-04','2026-12-04'));assert.equal(fetches.length,0);
+
+// 2) Anthropic request shape, masking, grounded ids, code-computed hours.
+settings.AI_PROVIDER='ANTHROPIC';reset();
+replies=[msg({headline:'설비 사양 확정 단계 진입',projects:[{project:'PJT',points:[{text:'협력사 설비 사양 회신 검토',ids:['g1']},{text:'근거 없는 문장',ids:['zzz']}]}],issues:[],followUps:[{text:'일정 재협의 필요',ids:['g2']}]})];
+const daily=ctx.reportBody('DAILY','2026-12-04','2026-12-04');
+const req=fetches[0];
+assert.equal(req.url,'https://api.anthropic.com/v1/messages');
+assert.equal(req.params.headers['anthropic-version'],'2026-10-21');assert.equal(req.params.headers['x-api-key'],'test-key-not-real');
+assert.equal(req.body.model,'claude-opus-5-5');assert.equal(req.body.fallbacks,'default');assert.equal(req.body.output_config.format.type,'json_schema');assert.equal(req.body.output_config.effort,'medium');
+assert(!('temperature' in req.body));
+const sent=req.body.messages[0].content;assert(!sent.includes('kim@vendor.example')&&sent.includes('[외부:vendor.example]')&&sent.includes('[내부]'));
+assert(daily.includes('■ 핵심: 설비 사양 확정 단계 진입')&&daily.includes('협력사 설비 사양 회신 검토')&&!daily.includes('근거 없는 문장'));
+assert(daily.includes('- PJT / 설계 : 2h')&&daily.includes('합계 : 3.5h'));
+
+// 3) Refusal, HTTP error and ungrounded output fall back to the rule body with a visible note.
+for(const bad of [{json:{stop_reason:'refusal',stop_details:{category:'cyber'},content:[]}},{code:400,json:{error:{message:'bad'}}},msg({headline:'x',projects:[{project:'PJT',points:[{text:'t',ids:['nope']}]}],issues:[],followUps:[]})]){
+  reset();replies=[bad];const body=ctx.reportBody('DAILY','2026-12-04','2026-12-04');
+  assert(body.startsWith('※ AI 초안 생성 실패'),body);assert(body.includes(ctx.summary('2026-12-04','2026-12-04')));assert.equal(events.at(-1)[0],'AI 보고 초안 실패');}
+reset();replies=[{code:529,json:{}},msg({headline:'h',projects:[{project:'PJT',points:[{text:'t',ids:['g1']}]}],issues:[],followUps:[]})];
+assert(ctx.reportBody('DAILY','2026-12-04','2026-12-04').includes('■ 핵심: h'));assert.equal(fetches.length,2); // one retry on overload
+
+// 4) Weekly AI draft keeps the template format but cannot be exported until the marker lines are removed.
+reset();replies=[msg({overview:'금주 설계 검토 진행',actual:[{project:'PJT',points:[{text:'설비 사양 검토',ids:['g1']}]}],plan:[{text:'사양 확정 회의',ids:['g1']}],issues:[{stage:'설계',content:'사양|변경',response:'협의',owner:'',status:'진행',ids:['g2']}]})];
+const weekly=ctx.reportBody('WEEKLY','2026-11-30','2026-12-06');
+assert.throws(()=>ctx.parseWeekly(weekly),/AI 초안/);
+const edited=weekly.split('\n').filter(l=>!l.includes('⟦AI초안⟧')).join('\n');const parsed=ctx.parseWeekly(edited);
+assert(parsed.actual.includes('설비 사양 검토'));assert.equal(parsed.plan,'- 사양 확정 회의');assert.equal(parsed.issues,'1|설계|사양/변경|협의|확인 필요|진행');
+reset();replies=[{code:500,json:{}},{code:500,json:{}}];assert.equal(ctx.reportBody('WEEKLY','2026-11-30','2026-12-06'),ctx.weeklyBody('2026-11-30','2026-12-06')); // no prefix: format must stay parseable
+
+// 5) Monthly sections map to Slides placeholders.
+reset();replies=[msg({executiveSummary:'월간 요약',achievements:[{project:'PJT',points:[{text:'사양 검토 완료',ids:['g1']}]}],risks:[],nextMonth:[{text:'발주 준비',ids:['g2']}]})];
+const sec=ctx.monthlySections(ctx.reportBody('MONTHLY','2026-12-01','2026-12-31'));
+assert.equal(sec['요약'],'월간 요약');assert(sec['주요 성과'].includes('사양 검토 완료'));assert.equal(sec['이슈·리스크'],'- 없음');assert(sec['공수'].includes('합계 : 3.5h'));
+
+// 6) OpenAI GPT: Chat Completions strict JSON schema, Bearer key, refusal/length handling, model guard.
+const gpt=data=>({json:{choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(data),refusal:null}}],usage:{prompt_tokens:12,completion_tokens:6}}});
+settings.AI_PROVIDER='OPENAI';reset();assert.throws(()=>ctx.aiSettings(),/GPT 모델 ID/); // Claude ID left in sheet is rejected
+settings.AI_MODEL='gpt-test-model';reset();props.OPENAI_API_KEY='openai-test-key';
+replies=[gpt({headline:'GPT 핵심',projects:[{project:'PJT',points:[{text:'사양 회신 검토',ids:['g1']}]}],issues:[],followUps:[]})];
+const gd=ctx.reportBody('DAILY','2026-12-04','2026-12-04'),g=fetches[0];
+assert.equal(g.url,'https://api.openai.com/v1/chat/completions');assert.equal(g.params.headers.Authorization,'Bearer openai-test-key');assert(!('x-api-key' in g.params.headers));
+assert.equal(g.body.model,'gpt-test-model');assert.equal(g.body.messages[0].role,'system');assert.equal(g.body.max_completion_tokens,16000);
+assert.deepEqual([g.body.response_format.type,g.body.response_format.json_schema.strict,g.body.response_format.json_schema.name],['json_schema',true,'work_report_daily']);
+assert.equal(g.body.response_format.json_schema.schema.additionalProperties,false);assert(!('reasoning_effort' in g.body)&&!('temperature' in g.body)&&!('fallbacks' in g.body));
+assert(gd.includes('■ 핵심: GPT 핵심')&&gd.includes('합계 : 3.5h'));assert(events.some(e=>e[0]==='AI DAILY'&&e[1].includes('in=12 out=6')));
+for(const bad of [{json:{choices:[{finish_reason:'stop',message:{content:null,refusal:'cannot help'}}]}},{json:{choices:[{finish_reason:'length',message:{content:'{"head'}}]}},{code:401,json:{error:{message:'Incorrect API key'}}}]){
+  reset();replies=[bad];assert(ctx.reportBody('DAILY','2026-12-04','2026-12-04').startsWith('※ AI 초안 생성 실패'));}
+settings.AI_OPENAI_REASONING='TRUE';reset();assert.equal(JSON.parse(ctx.aiHttpRequest(ctx.aiSettings(),'s','u',{},'high','WEEKLY').params.payload).reasoning_effort,'high');
+delete props.OPENAI_API_KEY;reset();assert.throws(()=>ctx.aiHttpRequest(ctx.aiSettings(),'s','u',{},'low','ITEM'),/OPENAI_API_KEY/);
+settings.AI_PROVIDER='ANTHROPIC';reset();assert.throws(()=>ctx.aiSettings(),/claude 모델 ID/);
+settings.AI_PROVIDER='VERTEX';reset();assert.throws(()=>ctx.aiSettings(),/AI_PROVIDER/);
+delete settings.AI_OPENAI_REASONING;settings.AI_MODEL='claude-opus-5-5';
+
+// 7) AI_SEND_BODY=FALSE sends no body excerpt or body-derived summary, and skips item calls.
+settings.AI_PROVIDER='ANTHROPIC';settings.AI_SEND_BODY='FALSE';reset();
+replies=[msg({headline:'h',projects:[{project:'PJT',points:[{text:'t',ids:['g1']}]}],issues:[],followUps:[]})];
+ctx.reportBody('DAILY','2026-12-04','2026-12-04');const minimal=JSON.parse(fetches[0].body.messages[0].content);
+assert(minimal.items.every(x=>x.summary==='')&&minimal.items[0].title==='설비 사양 회신');
+ctx.aiQueueWork('g1','t','secret body');assert.equal(ctx.flushAiSummaries(),0);assert.equal(fetches.length,1);
+delete settings.AI_SEND_BODY;
+
+// 8) Item summaries: only unreviewed rows whose summary was not edited by a person.
+reset();
+work.push(['n1','2026-12-05','Gmail','수신','a@vendor.example','견적 요청','','PJT','','견적 요청',0,0,'','미검토',''],['n2','2026-12-05','Gmail','수신','a@vendor.example','회의록','','PJT','','사람이 고친 요약',0,0,'','미검토','']);
+const cells={};ctx.tab=()=>({getRange:(row,col)=>({getValue:()=>cells[row]??work[row-2][9],setValue:x=>{cells[row]=x;}})});
+cells[5]='사람이 다시 고친 요약'; // sheet rows: g1=2, g2=3, n1=4, n2=5
+ctx.aiQueueWork('n1','견적 요청','안녕하세요\n1차 견적을 12월 10일까지 요청드립니다. 010-1234-5678\n-----Original Message-----\n과거 메일 본문');
+ctx.aiQueueWork('n2','회의록','본문');
+replies=[msg({items:[{id:'n1',summary:'협력사 1차 견적 요청 접수(12/10 기한)'},{id:'n2',summary:'덮어쓰면 안 됨'},{id:'g1',summary:'배치 밖 id'}]})];
+assert.equal(ctx.flushAiSummaries(),1);assert.equal(cells[4],'협력사 1차 견적 요청 접수(12/10 기한)');assert.equal(cells[5],'사람이 다시 고친 요약');assert.equal(cells[2],undefined);
+const itemReq=fetches[0].body;assert.equal(itemReq.output_config.effort,'low');const itemText=itemReq.messages[0].content;
+assert(itemText.includes('[전화]')&&!itemText.includes('010-1234')&&!itemText.includes('과거 메일 본문'));
+reset();replies=[{code:401,json:{error:{message:'invalid x-api-key'}}}];ctx.aiQueueWork('n1','견적 요청','본문');assert.equal(ctx.flushAiSummaries(),0);assert.equal(events.at(-1)[0],'AI 항목요약 실패');
+settings.AI_PROVIDER='OFF';reset();ctx.aiQueueWork('n1','t','b');assert.equal(ctx.flushAiSummaries(),0);assert.equal(fetches.length,0);
+console.log('PASS: OFF fallback, Claude request shape, masking, grounded ids, code hours, refusal/HTTP/ungrounded fallback, retry, weekly marker gate, monthly sections, OpenAI GPT shape/refusal/length/model guard, body-free mode, item summary overwrite guard');

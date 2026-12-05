@@ -18,8 +18,9 @@ Google Sheets를 중심으로 Gmail·Calendar·Google Chat·이미지 OCR 업무
 | Task 표시 | 같은 Project·기본 Task명에서 분류 순서 마지막 항목만 표시; 끝 (n) 숨김 |
 | 승인 후 전송 | 업무별 새 Task를 같은 계층에 생성; 동명 형제 Task 최대 번호+1 |
 | 중복 방지 | Smartsheet WRA_EntryKey로 생성 업무 식별; 재전송은 기존 생성 행 갱신 |
+| AI 요약 | 선택 시 Claude API 또는 GPT API가 업무 행·일일·주간·월간 초안 작성, 실패 시 규칙 기반 ([상세](docs/AI_REPORTING.md)) |
 | 주간 | 승인 후 DOCX/Docs 템플릿의 업무표·이슈표를 Google Docs로 저장 |
-| 월간 | Slides 자리표시자 경로 존재; 실제 지정양식 매핑은 후속 작업 |
+| 월간 | Slides {{BODY}} 또는 섹션 자리표시자 치환; 실제 지정양식 확인은 후속 작업 |
 
 ## 파일
 
@@ -32,6 +33,7 @@ Google Sheets를 중심으로 Gmail·Calendar·Google Chat·이미지 OCR 업무
 | apps-script/TaskRegistration.gs | Task 표시·번호 생성·승인 업무 전송 |
 | apps-script/ImageInput.gs | 이미지 OCR·날짜 구간·등록·저장 폴더 복구 |
 | apps-script/Entry.html | 이미지별 Project/Task 선택 및 OCR 확인 화면 |
+| apps-script/AiReport.gs | Claude/GPT API 연동·마스킹·근거 검증·일/주/월 초안 |
 | apps-script/WorkbookSetup.gs | 빈 Google Sheet의 탭·헤더·기본 설정 준비 |
 | apps-script/appsscript.json | Asia/Seoul·Drive v3·Chat v1·OAuth 범위 |
 
@@ -56,7 +58,7 @@ Google API는 모의 객체로 대체됩니다. 테스트가 실제 Gmail을 보
 ## 운영 범위와 남은 작업
 
 - Smartsheet 연결은 단일 Project Pilot 기준입니다. 여러 Project의 수집 규칙을 등록할 수 있어도 다중 Smartsheet 저장소 전송은 아직 구현하지 않았습니다.
-- OCR 요약은 업무 관련 문장 추출 방식입니다. 생성형 AI 요약이 아닙니다. 연도/날짜 미확정 구간은 확인 화면에서 보완하거나 제외해야 합니다.
+- 업무 행·보고 요약은 AI_PROVIDER 설정 시 Claude 또는 GPT 초안, 기본(OFF)은 규칙 기반입니다. 이미지 OCR 요약은 업무 관련 문장 추출 방식입니다. 연도/날짜 미확정 구간은 확인 화면에서 보완하거나 제외해야 합니다.
 - 외부 원본의 수정·삭제, 기존 수집행의 자동 정리, 대량 작업의 영속 이어받기 체크포인트는 없습니다.
 - 5분 간격 트리거로 18시 이후 실행하며 정각을 보장하지 않습니다. 공휴일/회사 휴무일은 휴일 탭에서 관리합니다.
 - 주간 템플릿은 2열 업무표와 6열 이슈표 구조에 의존합니다. 실제 저장 결과의 페이지 배치를 확인해야 합니다.

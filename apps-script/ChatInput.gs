@@ -63,7 +63,7 @@ function collectChatPrompt() {
   const u=SpreadsheetApp.getUi(),p=u.prompt('Google Chat 수집기간','YYYY-MM-DD,YYYY-MM-DD',u.ButtonSet.OK_CANCEL);
   if(p.getSelectedButton()!==u.Button.OK)return;
   const [a,b]=p.getResponseText().split(',').map(x=>x.trim());
-  locked(()=>{if(String(cfg().CHAT_ENABLED).toUpperCase()!=='TRUE')throw Error('CHAT_ENABLED를 TRUE로 설정하세요.');collectChat(a,b);});
+  locked(()=>{if(String(cfg().CHAT_ENABLED).toUpperCase()!=='TRUE')throw Error('CHAT_ENABLED를 TRUE로 설정하세요.');collectChat(a,b);flushAiSummaries();});
 }
 function collectChat(a,b) {
   const c=chatInputConfig(),names=chatSpaceNames(c),filter=chatDateFilter(a,b),limit=Number(c.CHAT_MAX_MESSAGES||1000),rules=projectInputRules();
