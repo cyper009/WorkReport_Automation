@@ -1,0 +1,8 @@
+{
+  "task": "승인 후 Smartsheet Task 전송 조건 변경 검토 (실제 요청으로 교체)",
+  "impact": "important",
+  "domain": "code",
+  "acceptance": "사용자와 합의한 완료 기준 및 유지해야 하는 동작",
+  "validation": "실제 실행한 검사와 결과(예: npm test). 미검증 항목은 별도 명시",
+  "files": ["apps-script/TaskRegistration.gs"]
+}
