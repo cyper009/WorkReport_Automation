@@ -8,6 +8,7 @@
 !/apps-script/
 !/apps-script/*.gs
 !/apps-script/Entry.html
+!/apps-script/ManualWork.html
 !/apps-script/appsscript.json
 !/docs/
 !/docs/**

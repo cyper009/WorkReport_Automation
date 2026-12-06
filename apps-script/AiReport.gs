@@ -22,7 +22,8 @@ const AI_RULES = {
   ITEM: '각 업무 항목을 업무 기록용 한 줄 요약(최대 120자, 1~2문장)으로 작성한다. 제목을 그대로 반복하지 말고 무엇을 했는지/요청받았는지/결정됐는지를 쓴다. 판단할 내용이 없으면 제목을 보고체로 다듬는다. 입력의 모든 id에 대해 하나씩 반환한다.',
   DAILY: '하루 업무를 관리자에게 보고하는 일일 요약을 작성한다. headline은 오늘의 핵심 한 문장. projects는 Project별 주요 진행 2~5개. issues는 지연·리스크·의사결정 필요 사항, followUps는 확인된 후속 조치만. 해당 사항이 없으면 빈 배열.',
   WEEKLY: '주간보고 초안을 작성한다. overview는 금주 총평 1~2문장. actual은 Project별 금주 실적. plan은 입력에 근거가 있는 차주 예정·후속 작업만(추측 금지). issues는 이슈 표 행(stage=단계, content=이슈 내용, response=대응 방안, owner=담당(불명확하면 "확인 필요"), status=진행/완료/대기 중 하나).',
-  MONTHLY: '월간보고 초안을 작성한다. executiveSummary는 경영진용 2~3문장. achievements는 Project별 주요 성과. risks는 지연·리스크·지원 요청. nextMonth는 입력에 근거한 다음 달 중점 사항. weeklyReports 항목도 근거로 사용할 수 있다(id는 W:로 시작).'
+  MONTHLY: '월간보고 초안을 작성한다. executiveSummary는 경영진용 2~3문장. achievements는 Project별 주요 성과. risks는 지연·리스크·지원 요청. nextMonth는 입력에 근거한 다음 달 중점 사항. weeklyReports 항목도 근거로 사용할 수 있다(id는 W:로 시작).',
+  TASK: '보고서 실적란의 Task별 요약을 작성한다. 입력 groups의 각 index마다 bullets를 1~3개 쓴다(각 120자 이내 한 문장). 결과·결정·확정 수치를 먼저, 요청·예정·이슈를 다음에 쓴다. 같은 내용 반복, 일정 등록·인사 같은 단순 연락은 제외한다. type이 WEEKLY면 금주 실적, MONTHLY면 월간 실적 관점으로 쓴다. Task 이름과 시간은 시스템이 표시하므로 문장에 반복하지 않는다.'
 };
 
 const AI_POINTS = {type: 'array', items: {type: 'object', additionalProperties: false, required: ['text', 'ids'], properties: {text: {type: 'string'}, ids: {type: 'array', items: {type: 'string'}}}}};
@@ -31,7 +32,8 @@ const AI_SCHEMA = {
   ITEM: {type: 'object', additionalProperties: false, required: ['items'], properties: {items: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['id', 'summary'], properties: {id: {type: 'string'}, summary: {type: 'string'}}}}}},
   DAILY: {type: 'object', additionalProperties: false, required: ['headline', 'projects', 'issues', 'followUps'], properties: {headline: {type: 'string'}, projects: AI_PROJECTS, issues: AI_POINTS, followUps: AI_POINTS}},
   WEEKLY: {type: 'object', additionalProperties: false, required: ['overview', 'actual', 'plan', 'issues'], properties: {overview: {type: 'string'}, actual: AI_PROJECTS, plan: AI_POINTS, issues: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['stage', 'content', 'response', 'owner', 'status', 'ids'], properties: {stage: {type: 'string'}, content: {type: 'string'}, response: {type: 'string'}, owner: {type: 'string'}, status: {type: 'string'}, ids: {type: 'array', items: {type: 'string'}}}}}}},
-  MONTHLY: {type: 'object', additionalProperties: false, required: ['executiveSummary', 'achievements', 'risks', 'nextMonth'], properties: {executiveSummary: {type: 'string'}, achievements: AI_PROJECTS, risks: AI_POINTS, nextMonth: AI_POINTS}}
+  MONTHLY: {type: 'object', additionalProperties: false, required: ['executiveSummary', 'achievements', 'risks', 'nextMonth'], properties: {executiveSummary: {type: 'string'}, achievements: AI_PROJECTS, risks: AI_POINTS, nextMonth: AI_POINTS}},
+  TASK: {type: 'object', additionalProperties: false, required: ['groups'], properties: {groups: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['index', 'bullets'], properties: {index: {type: 'integer'}, bullets: AI_POINTS}}}}}
 };
 
 // ---------- 설정 ----------
@@ -244,6 +246,34 @@ function aiMonthlyText(w, out, known, omitted) {
     '【이슈·리스크】', risks.length ? aiBullets(risks) : '- 없음', '', '【다음 달 계획】', next.length ? aiBullets(next) : '- 없음', '',
     '【공수】', aiHoursTable(w) + aiOmitted(omitted)].join('\n');
 }
+// ---------- 주간 Docs·월간 Slides 실적란 (Workflow 흐름) ----------
+// 출력 형식은 workflowReportSummary와 같다: "Task\n• 문장" 블록을 빈 줄로 구분. 서식(굵게)·Slides 분할이 이 형식에 의존한다.
+// 근거 id가 맞는 문장만 쓰며, AI 문장이 없는 Task는 해당 Task만 규칙 요약을 쓴다. 전부 실패하면 오류를 내 호출부가 규칙 요약으로 대체한다.
+function aiTaskSummary(items, type) {
+  const s = aiSettings();
+  if (s.provider === 'OFF' || !items.length) return null;
+  const groups = [], byKey = new Map();
+  items.forEach(r => { const label = reportTaskHeading(taskDisplay(r[8])), key = JSON.stringify([r[7], label]); let g = byKey.get(key); if (!g) { g = {label, rows: []}; byKey.set(key, g); groups.push(g); } g.rows.push(r); });
+  const chosen = new Set(items.slice().sort((x, y) => (Number(y[10]) || 0) - (Number(x[10]) || 0) || textDate(x[1]).localeCompare(textDate(y[1]))).slice(0, s.maxItems));
+  const known = groups.map(() => new Set());
+  const payload = {type, groups: groups.map((g, gi) => ({index: gi, task: aiMask(g.label, s).slice(0, 120), items: g.rows.filter(r => chosen.has(r)).map((r, n) => {
+    const id = 'g' + gi + '-' + n; known[gi].add(id);
+    return {id, date: textDate(r[1]), source: r[2], direction: r[3] || '', counterpart: aiCounterpart(r[4], s), title: aiMask(r[5], s).slice(0, 200), summary: s.sendBody ? aiMask(r[9], s).slice(0, 600) : ''};
+  })})).filter(g => g.items.length)};
+  if (!payload.groups.length) return null;
+  const out = aiCall('TASK', s, payload, s.reportEffort), bullets = new Map();
+  (Array.isArray(out.groups) ? out.groups : []).forEach(x => {
+    const gi = Number(x && x.index);
+    if (!Number.isInteger(gi) || !known[gi] || bullets.has(gi)) return;
+    const points = aiPoints(x.bullets, known[gi]).slice(0, 3).map(p => aiClean(p.text, 160));
+    if (points.length) bullets.set(gi, points);
+  });
+  if (!bullets.size) throw Error('AI 결과 검증 실패: 근거 있는 Task 요약 없음');
+  const fallback = groups.length - bullets.size;
+  if (fallback) log('AI 보고 요약', type + ': Task ' + fallback + '개는 규칙 요약 사용');
+  return groups.map((g, gi) => bullets.has(gi) ? g.label + '\n' + bullets.get(gi).map(t => '• ' + t).join('\n') : workflowReportSummary(g.rows)).join('\n\n');
+}
+
 // ---------- 스크립트 속성 관리 ----------
 // 편집기 화면은 속성 50개까지만 읽기 전용으로 보여준다(SNAP_/TASK_ALIAS_가 많기 때문). 키는 소스에 쓰지 않고 이 메뉴로 등록한다.
 const AI_KEY_NAMES = {ANTHROPIC: 'ANTHROPIC_API_KEY', OPENAI: 'OPENAI_API_KEY'};

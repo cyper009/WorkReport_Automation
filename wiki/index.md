@@ -6,7 +6,7 @@
 
 - [세 Agent 역할과 자동 협업](topics/agent-collaboration.md) — Codex/Claude/Gemini 역할, 작성권 잠금, 중요 변경 교차 검토, Codex 한도 시 Claude 인계, 2026-12-05 적용 검증 결과
 
-- [AI 보고 자동화 고도화 분석·제안](topics/ai-reporting-upgrade.md) — 현재 Smartsheet·주간·월간 구조 분석, 기능 체계(L1~L8), Claude/GPT API 연동 일·주·월 초안(Phase 0 구현, Vertex 제거), 로드맵
+- [AI 보고 자동화 고도화 분석·제안](topics/ai-reporting-upgrade.md) — 현재 Smartsheet·주간·월간 구조 분석, 기능 체계(L1~L8), Claude/GPT API 연동 일·주·월 초안(Phase 0 구현, Vertex 제거), 실운영 13열·Workflow 버전 위 이관(주간 Docs·월간 Slides Task별 AI 요약), 로드맵
 
 ## 미해결 질문
 

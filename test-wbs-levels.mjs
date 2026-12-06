@@ -1,0 +1,15 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('apps-script/TaskRegistration.gs','utf8'),ctx);ctx.date=()=>{};
+const names=['Task','A_Start','A_End','A_Time','WRA_EntryKey','Div.','WBS'];const remote={columns:names.map((title,i)=>({id:i+1,title,type:'TEXT_NUMBER'})),rows:[]};
+const make=(id,parent,wbs,name='개발')=>({id,parentId:parent,cells:[{columnId:1,value:name},{columnId:7,value:wbs}]});const root=make(1,9,'IX.5.4');remote.rows.push(root);
+const entry=['id','2026-11-18','','','','','P','','',2,'검토완료'];let p=ctx.numberedTaskPayload(entry,root,remote,{SS_HOURS:'A_Time'},'key');
+assert.equal(p.parentId,1);assert.equal(p.toBottom,true);assert.equal(p.siblingId,undefined);assert.equal(p.cells.find(c=>c.columnId===7).value,'IX.5.4.1');assert.equal(p.cells[0].value,'개발(1)');
+const child=make(2,1,'IX.5.4.2','개발(2)'),tenth=make(10,1,'IX.5.4.10','개발(10)'),other=make(11,99,'IX.6.4.99','개발(99)');remote.rows.push(child,tenth,other);
+p=ctx.numberedTaskPayload(entry,root,remote,{SS_HOURS:'A_Time'},'key');assert.equal(p.cells[0].value,'개발(11)');assert.equal(p.cells.find(c=>c.columnId===7).value,'IX.5.4.11');
+const fromChild=ctx.numberedTaskPayload(entry,child,remote,{SS_HOURS:'A_Time'},'key');assert.equal(fromChild.parentId,1);assert.equal(fromChild.parentId===child.id,false);assert.equal(fromChild.cells.find(c=>c.columnId===7).value,'IX.5.4.11');assert.equal(ctx.taskPlacement(root,remote).family,ctx.taskPlacement(child,remote).family);
+root.cells.find(c=>c.columnId===7).formula='=existing formula';p=ctx.numberedTaskPayload(entry,root,remote,{SS_HOURS:'A_Time'},'key');assert.ok(!p.cells.some(c=>c.columnId===7));delete root.cells.find(c=>c.columnId===7).formula;
+remote.columns[6].formula='=column formula';p=ctx.numberedTaskPayload(entry,child,remote,{SS_HOURS:'A_Time'},'key');assert.ok(!p.cells.some(c=>c.columnId===7));delete remote.columns[6].formula;
+const managed=make(20,9,'IX.5.5','개발(2)');managed.cells.push({columnId:5,value:'WRAG:book:old'});remote.rows.push(managed);assert.equal(ctx.taskPlacement(managed,remote).parentId,1);assert.equal(ctx.taskPlacement(managed,remote).wbs,'IX.5.4');
+const noRoot={...remote,rows:remote.rows.filter(r=>r!==root)};assert.throws(()=>ctx.taskPlacement(managed,noRoot),/기전송 실적 행/);
+const missing=make(30,9,'');p=ctx.numberedTaskPayload(entry,missing,remote,{SS_HOURS:'A_Time'},'key');assert.equal(p.siblingId,30);assert.equal(p.parentId,undefined);
+console.log('PASS: IX.5.n child placement, third-level sibling continuation without fourth level, numeric WBS/name increments, formula preservation, stable family, managed-row parent safety, missing-WBS compatibility');

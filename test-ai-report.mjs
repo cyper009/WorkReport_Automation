@@ -7,7 +7,7 @@ const ctx=vm.createContext({console,Date,JSON,
   Utilities:{formatDate(d){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);},sleep(){}},
   PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>{props[k]=v;},deleteProperty:k=>{delete props[k];},getProperties:()=>({...props})})},
   UrlFetchApp:{fetch(url,params){fetches.push({url,params,body:params.payload?JSON.parse(params.payload):null});const r=replies.shift();return {getResponseCode:()=>r.code||200,getContentText:()=>JSON.stringify(r.json)};}}});
-for(const f of ['Code.gs','Wbs.gs','TaskRegistration.gs','ProjectInput.gs','AiReport.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx);
+for(const f of ['Code.gs','Wbs.gs','TaskRegistration.gs','ProjectInput.gs','WorkflowDocs.gs','AiReport.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx);
 // Work rows as rows('업무') returns them (workRecord shape): id,date,source,dir,person,title,'',project,task,summary,hours,cal,url,review,collected
 const work=[
   ['g1','2026-12-04','Gmail','수신','Kim <kim@vendor.example>','설비 사양 회신','','PJT','설계','설비 사양 회신',2,0,'','검토완료',''],
@@ -114,4 +114,26 @@ for(let i=0;i<60;i++)props['TASK_ALIAS_'+i]='12345';props.SNAP_a='file';props.BO
 const summary=ctx.showScriptPropertySummary();
 assert(summary.includes('TASK_ALIAS_* : 60개')&&summary.includes('SNAP_* : 1개')&&summary.includes('ANTHROPIC_API_KEY : 설정됨(값 숨김)')&&summary.includes('SMARTSHEET_TOKEN : 설정됨(값 숨김)'));
 assert(!summary.includes(realKey)&&!summary.includes('ss-secret-token'));
-console.log('PASS: OFF fallback, Claude request shape, masking, grounded ids, code hours, refusal/HTTP/ungrounded fallback, retry, weekly marker gate, monthly sections, OpenAI GPT shape/refusal/length/model guard, body-free mode, item summary overwrite guard, key registration format guard, free connection test, property summary hides secrets');
+// 10) Workflow weekly Docs / monthly Slides: Task blocks keep the rule format, per-Task grounding, rule fallback.
+const items=[
+  ['w1','2026-12-01','Gmail','수신','Park <park@vendor.example>','사양 회신','','PJT','설계','협력사 설비 사양 확정, 단가 협의 요청 (park@vendor.example)',3,0,'','검토완료',''],
+  ['w2','2026-12-02','Gmail','발신','lee@corp.example','견적 송부','','PJT','구매','최종 견적 송부 및 금액 확인 요청',1,0,'','검토완료','']];
+settings.AI_PROVIDER='OFF';settings.AI_SEND_BODY='TRUE';reset();
+assert.equal(ctx.reportSummaryText(items,'WEEKLY'),ctx.workflowReportSummary(items));assert.equal(fetches.length,0);
+settings.AI_PROVIDER='ANTHROPIC';reset();
+replies=[msg({groups:[{index:0,bullets:[{text:'협력사 설비 사양 확정\n및 단가 협의 진행',ids:['g0-0']},{text:'근거 없는 문장',ids:['w1']}]},{index:1,bullets:[{text:'다른 Task id 인용',ids:['g0-0']}]},{index:7,bullets:[{text:'없는 그룹',ids:['g0-0']}]}]})];
+const weeklyText=ctx.reportSummaryText(items,'WEEKLY'),blocks=weeklyText.split('\n\n');
+assert.equal(blocks[0],'설계\n• 협력사 설비 사양 확정 및 단가 협의 진행');
+assert.equal(blocks[1],ctx.workflowReportSummary([items[1]]));assert(events.some(e=>e[0]==='AI 보고 요약'&&String(e[1]).includes('1개')));
+const taskReq=fetches[0].body,taskSent=JSON.parse(taskReq.messages[0].content);
+assert.equal(taskReq.output_config.effort,'medium');assert.equal(taskSent.type,'WEEKLY');assert.deepEqual(taskSent.groups.map(g=>g.task),['설계','구매']);
+assert(!taskReq.messages[0].content.includes('park@vendor.example')&&!taskReq.messages[0].content.includes('w1')&&taskReq.messages[0].content.includes('[외부:vendor.example]'));
+reset();replies=[{code:401,json:{error:{message:'invalid x-api-key'}}}];
+assert.equal(ctx.reportSummaryText(items,'MONTHLY'),ctx.workflowReportSummary(items));assert.equal(events.at(-1)[0],'AI 보고 요약 실패');
+reset();replies=[msg({groups:[{index:0,bullets:[{text:'근거 없음',ids:['zz']}]}]})];
+assert.equal(ctx.reportSummaryText(items,'MONTHLY'),ctx.workflowReportSummary(items));assert(String(events.at(-1)[1]).includes('검증 실패'));
+settings.AI_SEND_BODY='FALSE';reset();replies=[msg({groups:[{index:0,bullets:[{text:'사양 회신',ids:['g0-0']}]},{index:1,bullets:[{text:'견적 송부',ids:['g1-0']}]}]})];
+ctx.reportSummaryText(items,'WEEKLY');assert(JSON.parse(fetches[0].body.messages[0].content).groups.every(g=>g.items.every(x=>x.summary==='')));
+settings.AI_SEND_BODY='TRUE';settings.AI_MAX_ITEMS='1';reset();replies=[msg({groups:[{index:0,bullets:[{text:'사양 확정',ids:['g0-0']}]}]})];
+const capped=ctx.reportSummaryText(items,'WEEKLY');assert.equal(JSON.parse(fetches[0].body.messages[0].content).groups.length,1);assert(capped.endsWith(ctx.workflowReportSummary([items[1]])));delete settings.AI_MAX_ITEMS;
+console.log('PASS: OFF fallback, Claude request shape, masking, grounded ids, code hours, refusal/HTTP/ungrounded fallback, retry, weekly marker gate, monthly sections, OpenAI GPT shape/refusal/length/model guard, body-free mode, item summary overwrite guard, key registration format guard, free connection test, property summary hides secrets, workflow Task summary grounding/format/fallback/body-free/cap');

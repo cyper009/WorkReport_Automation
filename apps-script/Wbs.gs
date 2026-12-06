@@ -1,9 +1,9 @@
 // Latest: 분류 원본은 유지, 업무 선택 목록은 Project별 동명 Task 중 마지막 행만 표시.
 // Plan/Act 최하위 Task 모두 가져오기. 상위 집계행은 제외.
 // 관리자 승인 후 번호 Task 행 생성 및 분류/드롭다운 재동기화.
-// 업무 원문 열 제거 반영. Project=G, Task=H (14-column sheet).
+// 업무 원문 열 제거 반영. Project=G, Task=H (13-column sheet).
 // Screenshot-based WBS adapter. A_Time is daily hours, never a cumulative counter.
-function inferProject(title){const c=cfg();return (c.PROJECT_KEYWORDS||'').split('|').filter(Boolean).some(k=>String(title).toLowerCase().includes(k.toLowerCase()))?c.DEFAULT_PROJECT||'':'';}
+function inferProject(title){const c=cfg();return (c.PROJECT_KEYWORDS||'').split('|').filter(Boolean).some(k=>String(title).toLowerCase().includes(k.toLowerCase()))?dataProjectName():'';}
 function sourceSummary(title,body){const clean=String(body).split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^(>|From:|Sent:|To:|Subject:|보낸 사람:|받는 사람:|-----Original|감사합니다|Sent from|https?:\/\/)/i.test(x));return (title+(clean.length?'\n'+clean.slice(0,5).join('\n'):'')).slice(0,700);}
 function importWbsCategories(){locked(()=>updateWbsCategorySheet(loadSS(cfg().SMARTSHEET_SOURCE_ID),cfg()));}
 // Read-only diagnostic for the IX.5 / IX.6 import filters. Does not alter Sheets or Smartsheet.
@@ -16,14 +16,20 @@ function auditWbsMissingTasks(){
 }
 function updateWbsCategorySheet(s,c){
  const byName=Object.fromEntries(s.columns.map(x=>[x.title,x.id]));if(!byName.Task||!byName.WBS)throw Error('WBS/Task 컬럼 없음');
- const old=rows('분류'),props=PropertiesService.getScriptProperties();
+ const project=String(s.name||'').trim();if(!project)throw Error('Smartsheet WBS 파일명이 없습니다. Sheet ID와 API 응답을 확인하세요.');
+ const old=rows('분류'),props=PropertiesService.getScriptProperties(),oldProjects=[...new Set(old.map(r=>String(r[1]||'').trim()).filter(Boolean))];
+ if(oldProjects.length>1)throw Error('기존 분류에 여러 Project가 있습니다. 하나의 WBS 파일만 연결하세요.');
+ const code=name=>String(name).match(/^[A-Z]{2}\d{4}[-_]\d{3}/i)?.[0].replace('_','-').toUpperCase()||'';
+ if(oldProjects.length&&code(oldProjects[0])&&code(project)&&code(oldProjects[0])!==code(project))throw Error('연결한 WBS와 기존 분류의 Project 코드가 다릅니다. 다른 Project는 별도 Sheet에서 운영하세요.');
+ const work=tab('업무'),values=work.getLastRow()>1?work.getRange(2,1,work.getLastRow()-1,8).getValues():[],known=new Set([project,String(c.PROJECT_NAME||'').trim(),...oldProjects]),ledger=new Map((tab('전송원장')?rows('전송원장'):[]).map(r=>[String(r[0]),r]));
+ values.forEach((r,i)=>{if(r[6]&&!known.has(String(r[6]).trim()))throw Error('업무 '+(i+2)+'행의 다른 Project는 자동 변경하지 않습니다: '+r[6]);const sent=ledger.get(String(r[0]));if(sent&&String(sent[2]).trim()!==project)throw Error('이미 전송된 Project와 WBS 파일명이 다릅니다. 전송원장을 변경하지 않았습니다. Smartsheet 파일명 변경 여부를 확인하세요.');});
  old.forEach(r=>{[r[2],taskDisplay(r[2])].forEach(label=>props.setProperty('TASK_ALIAS_'+hash([r[1],label]),String(r[4])));});
  const parentIds=new Set(s.rows.map(r=>r.parentId).filter(Boolean)),previous=Object.fromEntries(old.map(r=>[String(r[4]),r[3]]));
- const out=s.rows.filter(r=>!parentIds.has(r.id)).map(r=>{const val=n=>{const cell=r.cells.find(x=>x.columnId===byName[n]);return cell?(cell.displayValue||cell.value||''):'';};if(!val('Task'))return null;return [String(r.id),c.DEFAULT_PROJECT||s.name,String(val('WBS'))+' | '+val('Task'),previous[String(r.id)]||taskBaseName(val('Task')),String(r.id)];}).filter(Boolean);
+ const out=s.rows.filter(r=>!parentIds.has(r.id)).map(r=>{const val=n=>{const cell=r.cells.find(x=>x.columnId===byName[n]);return cell?(cell.displayValue||cell.value||''):'';};if(!val('Task'))return null;return [String(r.id),project,String(val('WBS'))+' | '+val('Task'),previous[String(r.id)]||taskBaseName(val('Task')),String(r.id)];}).filter(Boolean);
  if(!out.length)throw Error('선택 가능한 실제 Task 행 없음');
  const sh=tab('분류');sh.getRange(2,1,Math.max(1,sh.getLastRow()-1),5).clearContent();sh.getRange(2,1,out.length,5).setValues(out.map(r=>r.map(literal)));
  out.forEach(r=>{[r[2],taskDisplay(r[2])].forEach(label=>props.setProperty('TASK_ALIAS_'+hash([r[1],label]),String(r[4])));});
- const work=tab('업무');if(work.getLastRow()>1){const values=work.getRange(2,7,work.getLastRow()-1,2).getValues();work.getRange(2,8,values.length,1).clearDataValidations();work.getRange(2,8,values.length,1).setValues(values.map(([project,label])=>{if(!label)return [''];const id=props.getProperty('TASK_ALIAS_'+hash([project,label])),cat=out.find(r=>r[1]===project&&String(r[4])===id);const latest=latestTaskCategory(out,project,cat?cat[2]:label);return [literal(taskDisplay(latest?latest[2]:(cat?cat[2]:label)))];}));}
+ if(values.length){work.getRange(2,7,values.length,2).clearDataValidations();work.getRange(2,7,values.length,2).setValues(values.map(r=>{const previousProject=r[6],label=r[7],hasWork=r.some(v=>v!==''&&v!==null);if(!hasWork)return ['',''];const id=props.getProperty('TASK_ALIAS_'+hash([previousProject,label])),cat=out.find(x=>String(x[4])===id),latest=label&&latestTaskCategory(out,project,cat?cat[2]:label);return [literal(project),literal(taskDisplay(latest?latest[2]:(cat?cat[2]:label)))];}));}
  tab('업무').getRange('G2:G10000').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([...new Set(out.map(r=>r[1]))],true).setAllowInvalid(false).build());
  tab('업무').getRange('H2:H10000').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([...new Set(workTaskOptions(out).map(r=>taskDisplay(r[2])))],true).setAllowInvalid(false).build());
  log('WBS 분류 갱신',out.length);

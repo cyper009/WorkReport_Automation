@@ -58,6 +58,8 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
 ### 상충
 
 - 같은 날 초기 제안(VERTEX 권장, `cloud-platform` 범위 추가)과 변경 결정(VERTEX 제거, 개인 API 키)이 다르다. 근거: 회사 미지원에 대한 사용자 보고. 현재 기준은 변경 결정이다.
+- 위 "현재 구조 분석"과 Phase 0 설명은 승인 탭·14열 기준이다. 실운영 버전은 승인 탭을 폐지하고 Workflow로 Docs/Slides를 바로 생성한다(아래 "실운영 버전 위로 이관"). AI 연결 기준은 후자다.
+- `WorkflowDocs.gs`의 원래 주석은 "외부 AI 전송 없음"이었다. AI_PROVIDER를 켜면 외부 전송이 생기므로 주석을 "규칙 요약은 외부 전송 없음, AI는 설정 시에만"으로 바꿨다.
 
 ## 무료 API 조사 (2026-12-06)
 
@@ -83,6 +85,19 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
 - 관련 사실: 사용자가 처음 보낸 값은 Console의 키 ID(`apikey_…`)였고 Anthropic API는 401을 반환(모델 목록 조회, 과금 없음). Console은 키 전체를 생성 시 한 번만 보여주므로 새 키를 만들어야 한다. 실제 값은 어디에도 저장하지 않았다.
 - 검증: `npm test` 11/11, 게시 검사 통과, Gemini 교차 검토 pass(fingerprint `de177280a9c2bd96d98c4c8c1828921063725c9a72768c736b96e3b759174b94`). 실제 시트 메뉴 실행은 미검증.
 - 후속 후보: `TASK_ALIAS_`가 계속 늘어나면 별도 시트/Drive JSON으로 옮기는 정리 기능 검토.
+
+## 실운영 버전(13열·Workflow) 위로 이관 (2026-12-06)
+
+- 발견: 사용자 설정 화면의 `DRIVE_ENABLED` 키로 추적한 결과, 실제 시트는 원래 체크아웃의 미커밋 최신 버전으로 운영 중이었다. 해당 버전에는 13열 업무 탭(검토 열 제거, 검토 상태는 Task·시간으로 계산), 승인 탭 폐지·Workflow 흐름(근무일 18시 수집 알림, 주/월말 13시 주간 Docs·월간 Slides 생성+메일), Drive 수집, Task 합산 전송, 월간 MT 표 배치가 들어 있다. AI 코드는 이전 14열 커밋 기준이었다.
+- 조치(사용자 승인): 원래 체크아웃의 변경을 브랜치 `cyper009/live-version-baseline`에 커밋(`f2575ec`, 커밋 전 그 폴더에서 `npm test` 24/24 통과, 게시 검사 통과)한 뒤 작업 브랜치에 병합했다.
+- 충돌 해결 원칙: 실운영 버전을 기준으로 하고 AI 연결 지점만 덧붙였다.
+  - 메뉴: 최신 하위 메뉴 구조를 유지하고 `설정 · 연결 관리`에 AI 키 등록·연결 확인·속성 현황을 추가했다. `선택 요청 본문 다시 작성(AI)`은 승인 탭 폐지로 메뉴에서 뺐다.
+  - `addWork`(13열)에 `aiQueueWork`, `collect`·Chat·Drive 수동 수집·이미지/문자 등록 뒤에 `flushAiSummaries`를 넣었다.
+  - 보고서: 주간 Docs·월간 Slides(`{{BODY}}`, MT 표)가 모두 쓰는 `workflowReportSummary` 호출 3곳을 `reportSummaryText(items,type)`로 바꿨다. AI를 먼저 시도하고 OFF·실패 시 규칙 요약을 쓴다. 새 `aiTaskSummary`는 규칙 요약과 같은 `Task\n• 문장` 블록 형식을 반환해 굵게 표시와 Slides 분할 로직을 그대로 쓴다. Task 묶음별 임시 id(`g0-0`)로 근거를 검증하고, 근거가 맞지 않는 Task만 규칙 요약을 사용한다.
+  - `initializeWorkbook` 기본 키: 최신 목록(`PROJECT_NAME` 등) 뒤에 AI 키 10개를 추가했다.
+- 기존 일·주·월 AI 초안(`aiReport`, `⟦AI초안⟧` 차단, 월간 섹션 자리표시자)은 메뉴에 없는 승인 호환 함수 경로에만 남는다. 현재 운영 흐름에는 일일 보고서가 없고 일일 메일은 수집 알림뿐이다.
+- 검증: `npm test` 25/25(`test-ai-report.mjs` 10번 항목 추가: OFF 동일성, 형식·마스킹·원래 ID 미전송, Task별 근거 검증·부분 대체, 401·근거 없음 전체 대체, 본문 미전송 모드, `AI_MAX_ITEMS` 상한), 게시 검사 78개 통과, 협업 테스트 12개 통과. 실제 Docs/Slides 출력과 실제 API 호출은 미검증.
+- 교차 검토(Gemini): 패킷이 180KB를 넘어 둘로 나눴다. 2/2(Code.gs 메뉴·수집 훅, Drive/Chat flush, WorkbookSetup, AI_REPORTING.md) **pass**, 지적 없음. 1/2(AiReport.gs `aiTaskSummary`, WorkflowDocs.gs, MonthlyLayout.gs, test-ai-report.mjs)는 **시간 초과로 미완료**(fingerprint `3e52013490f8bb62c0ffe15849eb85dcac5772633cb6ff5583a155378e4ba5c3`). 규칙상 자동 재시도하지 않았고, 이 부분은 검토 대기다.
 
 ## 로드맵
 
