@@ -1,5 +1,7 @@
 // Folder access preflight, account-owned folder initialization, OCR read retry, safe cleanup.
-function getImageEntryOptions(){return workTaskOptions(rows('분류')).map(r=>({project:r[1],task:taskDisplay(r[2]),key:String(r[4])}));}
+function imageEntryProject(){return dataProjectName();}
+function getImageEntryOptions(){const project=imageEntryProject();return workTaskOptions(rows('분류').filter(r=>r[1]===project)).map(r=>({project,task:taskDisplay(r[2]),key:String(r[4])}));}
+function getImageEntryContext(){return {project:imageEntryProject(),items:getImageEntryOptions()};}
 function imageFolderId(value){const s=String(value||'').trim(),m=s.match(/\/folders\/([\w-]+)/),id=m?m[1]:s;if(!/^[\w-]{10,}$/.test(id))throw Error('설정 탭 IMAGE_FOLDER_ID에 올바른 이미지 폴더 ID가 필요합니다.');return id;}
 function imageStorage(){let id;try{id=imageFolderId(cfg().IMAGE_FOLDER_ID);const meta=Drive.Files.get(id,{fields:'id,name,mimeType,trashed,capabilities(canAddChildren)',supportsAllDrives:true});if(meta.mimeType!=='application/vnd.google-apps.folder'||meta.trashed)throw Error('폴더가 아니거나 휴지통에 있습니다.');if(meta.capabilities&&meta.capabilities.canAddChildren===false)throw Error('폴더에 파일을 추가할 권한이 없습니다.');const folder=DriveApp.getFolderById(id);folder.getName();return {id,folder,name:meta.name};}catch(e){throw Error('[이미지 폴더 접근] '+String(e.message||e)+' / 실행계정: '+Session.getEffectiveUser().getEmail()+' / IMAGE_FOLDER_ID: '+(id||'미확인')+' / 접근 가능한 폴더를 지정하거나 initializeImageStorage를 실행하세요.');}}
 function testImageStorageAccess(){const s=imageStorage(),result={folderId:s.id,folderName:s.name,account:Session.getEffectiveUser().getEmail()};console.log(JSON.stringify(result));return result;}
@@ -11,7 +13,7 @@ function initializeImageStorage(){return locked(()=>{
 });}
 function readImageOcrDocument(id){let last;for(let i=0;i<6;i++){try{const text=DocumentApp.openById(id).getBody().getText();if(String(text).trim())return text;last=Error('변환된 문서 텍스트가 아직 비어 있습니다.');}catch(e){last=e;}if(i<5)Utilities.sleep(500*(i+1));}throw Error('[OCR 문서 열기] 준비 지연 또는 접근 권한 오류 / 문서 ID: '+id+' / '+String(last.message||last));}
 function cleanupImageOcrDocument(id){try{DriveApp.getFileById(id).setTrashed(true);}catch(e){console.warn('임시 OCR 문서 정리 실패: '+id+' / '+String(e.message||e));}}
-function imageSelectedTask(project,key){const cat=workTaskOptions(rows('분류')).find(r=>r[1]===project&&String(r[4])===String(key));if(!cat)throw Error('Project/Task 선택이 유효하지 않습니다. 화면을 다시 여세요.');return cat;}
+function imageSelectedTask(project,key){if(project!==imageEntryProject())throw Error('이 Sheet의 Smartsheet WBS 파일명과 다른 Project는 등록할 수 없습니다. 화면을 다시 여세요.');const cat=workTaskOptions(rows('분류').filter(r=>r[1]===project)).find(r=>String(r[4])===String(key));if(!cat)throw Error('Project/Task 선택이 유효하지 않습니다. 화면을 다시 여세요.');return cat;}
 function imageValidDate(y,m,d){const s=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');try{date(s);return s;}catch(e){return null;}}
 function imageDateParts(line,year){const s=String(line).trim().replace(/^[\[【(]+/,'');let m=s.match(/^(20\d{2})\s*(?:년\s*|[.\/-]\s*)(\d{1,2})\s*(?:월\s*|[.\/-]\s*)(\d{1,2})(?:일|[.\s\])】]|$)/);if(m)return imageValidDate(+m[1],+m[2],+m[3]);m=s.match(/^(\d{1,2})\s*(?:월\s*|[.\/-]\s*)(\d{1,2})(?:일|[.\s\])】]|$)/);return m&&year?imageValidDate(year,+m[1],+m[2]):null;}
 function imageExtractSections(text){
@@ -49,6 +51,6 @@ function saveWorkImages(payload){return locked(()=>{
    merged.forEach(s=>planned.push({id:'ocr:'+draft.digest+':'+s.date+':'+hash([draft.project,draft.taskKey]),project:draft.project,task:taskDisplay(cat[2]),url:draft.url,...s}));
  });
  if(!planned.length)throw Error('등록할 날짜 구간을 선택하세요.');const seen=new Set(rows('업무').map(r=>r[0]));let added=0,skipped=0;
- planned.forEach(s=>{if(seen.has(s.id)){skipped++;return;}append('업무',[s.id,s.date,'Image OCR','',Session.getActiveUser().getEmail(),s.title,s.project,s.task,s.summary,'',0,s.url,'미검토',new Date()]);seen.add(s.id);added++;});
- log('이미지 업무 등록','신규 '+added+'건 / 중복 '+skipped+'건');return '등록 '+added+'건 / 기존 중복 '+skipped+'건. 업무 탭에서 시간을 입력하고 검토완료로 변경하세요.';
+ planned.forEach(s=>{if(seen.has(s.id)){skipped++;return;}append('업무',[s.id,s.date,'Image OCR','',Session.getActiveUser().getEmail(),s.title,s.project,s.task,s.summary,'',0,s.url,new Date()]);seen.add(s.id);added++;});
+ log('이미지 업무 등록','신규 '+added+'건 / 중복 '+skipped+'건');return '등록 '+added+'건 / 기존 중복 '+skipped+'건. 업무 탭에서 시간을 입력하면 전송·보고서 대상에 포함됩니다.';
 });}
