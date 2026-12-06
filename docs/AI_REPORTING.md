@@ -57,17 +57,33 @@ AI로 보내기 전에 메일 주소는 `[내부]` 또는 `[외부:도메인]`, 
 
 ## 제공자 설정
 
+### API 키 등록 (스크립트 속성)
+
+Apps Script 편집기의 스크립트 속성 화면은 속성을 **50개까지만, 읽기 전용으로** 보여줍니다. 이 시스템은 승인 스냅샷(`SNAP_…`)과 Task 별칭(`TASK_ALIAS_…`)을 속성에 저장하므로 50개를 쉽게 넘고, 그때부터 화면에서 추가·수정이 막힙니다. 저장 자체는 코드로 계속 가능합니다(속성 저장소 전체 한도 500KB).
+
+시트 메뉴로 관리합니다. 관리자(`ADMIN_EMAIL`) 계정에서만 실행됩니다.
+
+| 메뉴 | 동작 |
+|---|---|
+| 업무자동화 > AI API 키 등록 | `ANTHROPIC` 또는 `OPENAI` 입력 → 키 전체 붙여넣기 → 스크립트 속성에 저장. 형식이 다르면(예: Console의 `apikey_…` ID, 가운데가 가려진 값) 저장하지 않음. 빈 값이면 삭제 |
+| 업무자동화 > AI 연결 확인 | 현재 `AI_PROVIDER`/`AI_MODEL`로 모델 정보 조회. 토큰 과금 없음. 401은 키 오류, 404는 모델 ID 오류. 크레딧 잔액은 확인하지 않음 |
+| 업무자동화 > 스크립트 속성 현황 | 전체 개수·용량, `SNAP_*`/`TASK_ALIAS_*` 개수, 나머지 키 목록. 키·토큰 값은 표시하지 않음 |
+
+- 입력 창은 글자를 가리지 않으므로 주변에 화면이 보이지 않을 때 입력하세요. 등록 결과에는 끝 4자리만 표시하고 `로그` 탭에도 끝 4자리만 남깁니다.
+- `SNAP_*`, `TASK_ALIAS_*`는 승인 이력과 Task 이름 변경 추적에 쓰이므로 지우지 마세요.
+- 키를 소스 코드에 임시 함수로 적어 실행하는 방식은 키가 코드에 남을 수 있어 권장하지 않습니다.
+
 ### Claude API (`AI_PROVIDER=ANTHROPIC`)
 
-1. Anthropic 콘솔에서 API 키를 발급하고 월 사용 한도를 설정합니다.
-2. Apps Script 프로젝트 설정 > 스크립트 속성에 `ANTHROPIC_API_KEY`를 직접 등록합니다.
+1. Anthropic Console > API Keys > Create Key로 새 키를 만들고, 생성 직후 한 번만 표시되는 `sk-ant-api03-…` 전체 값을 복사합니다. 키 상세 화면의 `apikey_…`는 ID이고 `sk-ant-…...` 표시는 가려진 값이라 쓸 수 없습니다. Billing에서 크레딧과 월 사용 한도를 설정합니다.
+2. `업무자동화 > AI API 키 등록`으로 `ANTHROPIC_API_KEY`를 등록하고 `AI 연결 확인`을 실행합니다.
 3. `설정` 탭: `AI_PROVIDER=ANTHROPIC`, `AI_MODEL=claude-opus-5-5`(기본값). 비용을 줄이려면 `claude-sonnet-5-5`, `claude-haiku-5-5`로 바꿔 품질을 비교합니다.
 4. 안전 분류기가 요청을 거절하면 서버가 다른 모델로 다시 실행하는 `fallbacks: "default"`(베타)를 기본으로 사용합니다. 거절이 최종 확정되면 규칙 기반 초안으로 대체합니다.
 
 ### OpenAI GPT API (`AI_PROVIDER=OPENAI`)
 
 1. OpenAI 플랫폼에서 API 키를 발급하고 월 사용 한도를 설정합니다.
-2. 스크립트 속성에 `OPENAI_API_KEY`를 직접 등록합니다.
+2. `업무자동화 > AI API 키 등록`으로 `OPENAI_API_KEY`를 등록합니다(설정 후 `AI 연결 확인`).
 3. `설정` 탭: `AI_PROVIDER=OPENAI`, `AI_MODEL`에 GPT 모델 ID를 직접 입력합니다(Claude ID가 남아 있으면 실행을 막습니다). 2026-12 공식 모델 페이지 기준 예: `gpt-6.2-astra`(대표), `gpt-6.2-sol`(균형), `gpt-6.1-terra`(빠름), `gpt-6-luna`(저비용·대량). 사용 가능 여부는 계정에서 확인하세요.
 4. 추론 모델을 쓰면 `AI_OPENAI_REASONING=TRUE`로 두어 `AI_ITEM_EFFORT`/`AI_REPORT_EFFORT` 값을 `reasoning_effort`로 보냅니다. 이 값을 지원하지 않는 모델이면 FALSE로 둡니다.
 5. Chat Completions API(`/v1/chat/completions`)와 strict JSON 스키마 출력을 사용합니다. OpenAI는 새 프로젝트에 Responses API를 권장하지만 Chat Completions도 지원 중입니다.

@@ -59,6 +59,31 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
 
 - 같은 날 초기 제안(VERTEX 권장, `cloud-platform` 범위 추가)과 변경 결정(VERTEX 제거, 개인 API 키)이 다르다. 근거: 회사 미지원에 대한 사용자 보고. 현재 기준은 변경 결정이다.
 
+## 무료 API 조사 (2026-12-06)
+
+사용자 확인: Claude API와 OpenAI API 모두 별도 비용이 발생한다. 마스킹은 `AiReport.gs` 코드가 처리하므로 API가 필요 없다. 비용이 드는 부분은 요약·초안 작성뿐이다.
+
+| 후보 | 무료 조건 | 데이터 사용 | 출력 형식 | 판단 |
+|---|---|---|---|---|
+| Cloudflare Workers AI | 10,000 Neurons/일 (00:00 UTC 초기화). gpt-oss-20b 기준 입력 약 0.55M 또는 출력 약 0.37M 토큰/일 | "does not use Customer Content … to train", 일반 추론은 입력·출력 미보존 | JSON 스키마 모드는 Llama 계열 일부만(llama-3.3-70b-instruct-fp8-fast 등) | 회사 데이터 조건이 가장 낫다. 한국어 품질은 시범 확인 필요 |
+| Groq | 공식 페이지에서 Free 플랜 수치는 확인 못 함(Developer 기준: gpt-oss-120b 30 RPM, 1K RPD, 200K TPD). 제3자 자료는 무료도 비슷하다고 보고 | 기본 미보존, 안정성·남용 조사 로그 최대 30일. 학습 사용 여부 문구는 못 찾음 | OpenAI 호환 `/openai/v1/chat/completions` | 기존 OPENAI 코드 재사용이 가장 쉽다 |
+| Gemini API 무료 등급 | 일부 Flash/Flash-Lite 무료. 한도는 AI Studio에서 표시 | 무료 등급 내용은 제품 개선에 사용, **사람 검토자가 볼 수 있음**, "Do not submit sensitive, confidential, or personal information" | 구조화 출력 지원 | 회사 메일 요약에는 **부적합** |
+| Cerebras | 상시 무료 없음. $5 크레딧 30일 체험 | 입력·출력 미보존(개인정보 정책) | — | 무료 운영 불가 |
+| OpenRouter `:free` | 50회/일(크레딧 $10 구매 시 1,000회) | 모델·공급자마다 다름 | — | 데이터 조건 불명확 |
+| GitHub Models | 2026-07-30 종료(제3자 보도) | — | — | 불가 |
+
+- 무료 등급은 SLA가 없고 조건이 자주 바뀐다. 회사 승인 없는 외부 전송이라는 점은 유료 API와 같다.
+- 로컬 모델(예: PC의 Ollama)은 데이터가 밖으로 나가지 않지만, Apps Script는 Google 서버에서 실행되어 PC에 직접 접근할 수 없다. 외부로 터널을 여는 방식은 보안상 권장하지 않는다.
+- 출처: developers.cloudflare.com(workers-ai pricing, data-usage, json-mode, 2026-07-28 changelog), console.groq.com(docs/rate-limits, models, your-data), aistudio.google.com(docs/pricing, terms, rate-limits), inference-docs.cerebras.ai(support/rate-limits), cerebras.ai/privacy-policy, 제3자 비교 글(openrouter.ai 블로그, requesty.ai 등). 일부 페이지는 잘리거나 요약 형태로만 읽혔다.
+
+## 스크립트 속성 50개 제한 (2026-12-06)
+
+- 사용자 보고: 편집기에서 "스크립트에 속성이 50개가 넘습니다 … 읽기 전용" 메시지로 `ANTHROPIC_API_KEY` 추가가 막힘. 원인: 코드가 `SNAP_`(승인 스냅샷)·`TASK_ALIAS_`(Task 이름 추적)를 속성에 누적. 화면 표시 제한이며 저장소 한도는 500KB.
+- 조치: `업무자동화 > AI API 키 등록 / AI 연결 확인 / 스크립트 속성 현황` 메뉴 추가(`AiReport.gs`, `Code.gs` onOpen). 키 형식 검사로 Console의 `apikey_…` ID·가려진 값 거부, 로그에는 끝 4자리만. 연결 확인은 모델 조회만 해 과금 없음.
+- 관련 사실: 사용자가 처음 보낸 값은 Console의 키 ID(`apikey_…`)였고 Anthropic API는 401을 반환(모델 목록 조회, 과금 없음). Console은 키 전체를 생성 시 한 번만 보여주므로 새 키를 만들어야 한다. 실제 값은 어디에도 저장하지 않았다.
+- 검증: `npm test` 11/11, 게시 검사 통과, Gemini 교차 검토 pass(fingerprint `de177280a9c2bd96d98c4c8c1828921063725c9a72768c736b96e3b759174b94`). 실제 시트 메뉴 실행은 미검증.
+- 후속 후보: `TASK_ALIAS_`가 계속 늘어나면 별도 시트/Drive JSON으로 옮기는 정리 기능 검토.
+
 ## 로드맵
 
 | 단계 | 내용 | 완료 기준 |

@@ -5,8 +5,8 @@ const settings={AI_PROVIDER:'ANTHROPIC',AI_MODEL:'claude-opus-5-5',AI_INTERNAL_D
 const props={ANTHROPIC_API_KEY:'test-key-not-real'};
 const ctx=vm.createContext({console,Date,JSON,
   Utilities:{formatDate(d){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);},sleep(){}},
-  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},
-  UrlFetchApp:{fetch(url,params){fetches.push({url,params,body:JSON.parse(params.payload)});const r=replies.shift();return {getResponseCode:()=>r.code||200,getContentText:()=>JSON.stringify(r.json)};}}});
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>{props[k]=v;},deleteProperty:k=>{delete props[k];},getProperties:()=>({...props})})},
+  UrlFetchApp:{fetch(url,params){fetches.push({url,params,body:params.payload?JSON.parse(params.payload):null});const r=replies.shift();return {getResponseCode:()=>r.code||200,getContentText:()=>JSON.stringify(r.json)};}}});
 for(const f of ['Code.gs','Wbs.gs','TaskRegistration.gs','ProjectInput.gs','AiReport.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx);
 // Work rows as rows('업무') returns them (workRecord shape): id,date,source,dir,person,title,'',project,task,summary,hours,cal,url,review,collected
 const work=[
@@ -95,4 +95,23 @@ const itemReq=fetches[0].body;assert.equal(itemReq.output_config.effort,'low');c
 assert(itemText.includes('[전화]')&&!itemText.includes('010-1234')&&!itemText.includes('과거 메일 본문'));
 reset();replies=[{code:401,json:{error:{message:'invalid x-api-key'}}}];ctx.aiQueueWork('n1','견적 요청','본문');assert.equal(ctx.flushAiSummaries(),0);assert.equal(events.at(-1)[0],'AI 항목요약 실패');
 settings.AI_PROVIDER='OFF';reset();ctx.aiQueueWork('n1','t','b');assert.equal(ctx.flushAiSummaries(),0);assert.equal(fetches.length,0);
-console.log('PASS: OFF fallback, Claude request shape, masking, grounded ids, code hours, refusal/HTTP/ungrounded fallback, retry, weekly marker gate, monthly sections, OpenAI GPT shape/refusal/length/model guard, body-free mode, item summary overwrite guard');
+// 9) Property admin: key registration via prompt (format guard), free connection test, summary hides secrets.
+let answers=[],alerts=[];const OK='OK';
+ctx.SpreadsheetApp={getUi:()=>({ButtonSet:{OK_CANCEL:1},Button:{OK},prompt:()=>{const a=answers.shift();return {getSelectedButton:()=>OK,getResponseText:()=>a};},alert:m=>alerts.push(m)})};
+ctx.Utilities.newBlob=s=>({getBytes:()=>Buffer.from(s,'utf8')});ctx.requireAdmin=()=> 'admin';
+const realKey='sk-ant-api03-'+'x'.repeat(40)+'BwAA';
+answers=['anthropic','apikey_01ExampleKeyIdNotSecret00'];assert.throws(()=>ctx.setAiApiKey(),/sk-ant-/);assert.equal(props.ANTHROPIC_API_KEY,'test-key-not-real');
+answers=['anthropic','sk-ant-api03-Ab1...XyZ9'];assert.throws(()=>ctx.setAiApiKey(),/가려진/);
+answers=['anthropic',' '+realKey+' '];ctx.setAiApiKey();assert.equal(props.ANTHROPIC_API_KEY,realKey);assert(alerts.at(-1).includes('BwAA')&&!alerts.at(-1).includes(realKey));
+assert(!events.some(e=>String(e[1]).includes(realKey)));
+answers=['gemini'];assert.throws(()=>ctx.setAiApiKey(),/ANTHROPIC 또는 OPENAI/);
+answers=['openai',''];props.OPENAI_API_KEY='sk-old';ctx.setAiApiKey();assert(!('OPENAI_API_KEY' in props));
+settings.AI_PROVIDER='ANTHROPIC';reset();replies=[{code:200,json:{id:'claude-opus-5-5'}}];assert.equal(ctx.testAiConnection(),true);
+assert.equal(fetches.length,1);assert.equal(fetches[0].url,'https://api.anthropic.com/v1/models/claude-opus-5-5');assert.equal(fetches[0].params.method,'get');assert.equal(fetches[0].params.headers['x-api-key'],realKey);
+reset();replies=[{code:401,json:{error:{message:'invalid x-api-key'}}}];assert.equal(ctx.testAiConnection(),false);assert(alerts.at(-1).includes('HTTP 401')&&alerts.at(-1).includes('키 오류'));
+settings.AI_PROVIDER='OFF';reset();assert.throws(()=>ctx.testAiConnection(),/AI_PROVIDER/);
+for(let i=0;i<60;i++)props['TASK_ALIAS_'+i]='12345';props.SNAP_a='file';props.BOOK_ID='book';props.SMARTSHEET_TOKEN='ss-secret-token';
+const summary=ctx.showScriptPropertySummary();
+assert(summary.includes('TASK_ALIAS_* : 60개')&&summary.includes('SNAP_* : 1개')&&summary.includes('ANTHROPIC_API_KEY : 설정됨(값 숨김)')&&summary.includes('SMARTSHEET_TOKEN : 설정됨(값 숨김)'));
+assert(!summary.includes(realKey)&&!summary.includes('ss-secret-token'));
+console.log('PASS: OFF fallback, Claude request shape, masking, grounded ids, code hours, refusal/HTTP/ungrounded fallback, retry, weekly marker gate, monthly sections, OpenAI GPT shape/refusal/length/model guard, body-free mode, item summary overwrite guard, key registration format guard, free connection test, property summary hides secrets');

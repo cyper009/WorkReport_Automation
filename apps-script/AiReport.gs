@@ -244,6 +244,61 @@ function aiMonthlyText(w, out, known, omitted) {
     '【이슈·리스크】', risks.length ? aiBullets(risks) : '- 없음', '', '【다음 달 계획】', next.length ? aiBullets(next) : '- 없음', '',
     '【공수】', aiHoursTable(w) + aiOmitted(omitted)].join('\n');
 }
+// ---------- 스크립트 속성 관리 ----------
+// 편집기 화면은 속성 50개까지만 읽기 전용으로 보여준다(SNAP_/TASK_ALIAS_가 많기 때문). 키는 소스에 쓰지 않고 이 메뉴로 등록한다.
+const AI_KEY_NAMES = {ANTHROPIC: 'ANTHROPIC_API_KEY', OPENAI: 'OPENAI_API_KEY'};
+function aiKeyFormatError(provider, key) {
+  if (provider === 'ANTHROPIC' && !/^sk-ant-[\w-]{20,}$/.test(key)) return 'Claude API 키는 sk-ant-로 시작하는 전체 값입니다. Console 화면의 apikey_ ID나 가운데가 가려진 값은 쓸 수 없습니다.';
+  if (provider === 'OPENAI' && !/^sk-[\w-]{20,}$/.test(key)) return 'OpenAI API 키(sk-로 시작하는 전체 값)가 아닙니다.';
+  return '';
+}
+function setAiApiKey() {
+  requireAdmin();
+  const u = SpreadsheetApp.getUi();
+  const p = u.prompt('AI API 키 등록', 'ANTHROPIC 또는 OPENAI를 입력하세요.', u.ButtonSet.OK_CANCEL);
+  if (p.getSelectedButton() !== u.Button.OK) return;
+  const provider = p.getResponseText().trim().toUpperCase(), name = AI_KEY_NAMES[provider];
+  if (!name) throw Error('ANTHROPIC 또는 OPENAI를 입력하세요.');
+  const k = u.prompt(name, '키 전체를 붙여넣으세요. 비워 두고 확인하면 등록된 키를 삭제합니다.', u.ButtonSet.OK_CANCEL);
+  if (k.getSelectedButton() !== u.Button.OK) return;
+  const key = k.getResponseText().trim(), props = PropertiesService.getScriptProperties();
+  if (!key) { props.deleteProperty(name); log('AI 키', name + ' 삭제'); u.alert(name + ' 삭제 완료'); return; }
+  const error = aiKeyFormatError(provider, key);
+  if (error) throw Error(error);
+  props.setProperty(name, key);
+  log('AI 키', name + ' 등록(끝 4자리 ' + key.slice(-4) + ')');
+  u.alert(name + ' 등록 완료 (끝 4자리 ' + key.slice(-4) + '). 업무자동화 > AI 연결 확인으로 점검하세요.');
+}
+// 모델 정보 조회만 하므로 토큰 과금이 없다. 키·모델 ID를 확인하며, 크레딧 잔액은 확인하지 않는다.
+function testAiConnection() {
+  requireAdmin();
+  AI_SETTINGS = null;
+  const s = aiSettings();
+  if (s.provider === 'OFF') throw Error('설정 탭의 AI_PROVIDER를 ANTHROPIC 또는 OPENAI로 바꾸세요.');
+  const anthropic = s.provider === 'ANTHROPIC';
+  const url = (anthropic ? 'https://api.anthropic.com/v1/models/' : 'https://api.openai.com/v1/models/') + encodeURIComponent(s.model);
+  const headers = anthropic ? {'x-api-key': aiKey('ANTHROPIC_API_KEY'), 'anthropic-version': AI_API_VERSION} : {Authorization: 'Bearer ' + aiKey('OPENAI_API_KEY')};
+  const res = UrlFetchApp.fetch(url, {method: 'get', headers, muteHttpExceptions: true}), code = res.getResponseCode();
+  let detail = '';
+  if (code !== 200) { try { detail = JSON.parse(res.getContentText()).error.message; } catch (e) { detail = res.getContentText().slice(0, 200); } }
+  const hint = code === 401 ? ' (키 오류: 키를 다시 등록하세요)' : code === 404 ? ' (AI_MODEL ID 확인)' : '';
+  const msg = code === 200 ? '연결 성공: ' + s.provider + ' / ' + s.model + ' (모델 조회만 수행, 과금 없음. 크레딧 잔액은 콘솔에서 확인)' : '연결 실패 HTTP ' + code + hint + ': ' + String(detail).slice(0, 200);
+  log('AI 연결 확인', msg);
+  SpreadsheetApp.getUi().alert(msg);
+  return code === 200;
+}
+// 값이 아닌 종류별 개수와 용량만 보여준다. 키·토큰 값은 표시하지 않는다.
+function showScriptPropertySummary() {
+  requireAdmin();
+  const all = PropertiesService.getScriptProperties().getProperties(), groups = {};
+  let bytes = 0;
+  Object.keys(all).forEach(k => { bytes += Utilities.newBlob(k + String(all[k])).getBytes().length; const g = (k.match(/^(SNAP_|TASK_ALIAS_)/) || [k])[0]; groups[g] = (groups[g] || 0) + 1; });
+  const lines = Object.keys(groups).sort().map(g => g.endsWith('_') ? g + '* : ' + groups[g] + '개' : g + ' : ' + (/KEY|TOKEN|SECRET/i.test(g) ? '설정됨(값 숨김)' : String(all[g]).slice(0, 40)));
+  const text = '스크립트 속성 ' + Object.keys(all).length + '개 / 약 ' + Math.ceil(bytes / 1024) + 'KB (저장소 한도 500KB)\n\n' + lines.join('\n');
+  SpreadsheetApp.getUi().alert(text);
+  return text;
+}
+
 // 월간 본문의 【섹션】을 Slides 자리표시자로 나눈다. 관리자가 수정한 본문 기준.
 function monthlySections(body) {
   const out = {}, re = /【([^】]+)】\n([\s\S]*?)(?=\n\n【|$)/g; let m;
