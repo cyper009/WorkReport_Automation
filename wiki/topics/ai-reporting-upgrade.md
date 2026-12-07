@@ -102,6 +102,8 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
   - 1b(MonthlyLayout.gs, test-ai-report.mjs) **pass**, fingerprint `f6cb8d14fa162ea9a4b49554ad6679344cf6754d880f0117b62e1dab798466a9`.
   - 1a(AiReport.gs, WorkflowDocs.gs) 1차는 changes_requested(fingerprint `74a4421e…`). 지적 ① 업무요약을 9열이 아닌 10열로 써야 한다, ② `AI_STARTED`가 실행 간에 남는다. 둘 다 오탐으로 판단했다. ① `rows('업무')`의 `workRecord`가 논리 인덱스 6에 빈 값을 넣어 `r[9]`=물리 9열(업무요약)이다. ② Apps Script는 실행마다 전역을 새로 평가한다. Code.gs를 포함해 반박 근거와 함께 재검토한 결과 **pass**, fingerprint `c590df6e05bbedc723362446427803542fdb6ab3c1f96860f408abb5a2bd281d`. 코드는 바꾸지 않았다.
   - 결과적으로 이관 변경 전체의 교차 검토가 끝났다(2/2 포함).
+- 메일 없는 검증 경로 추가(2026-12-07, 커밋 `7111828`): `previewWeeklyNoMail`/`previewMonthlyNoMail`(Workflow.gs)은 합성 업무 3건으로 `[검증]` Docs/Slides를 `REPORT_TEST_FOLDER_ID` 또는 실행 계정 내 드라이브 최상위에 만든다. 메일·보고서 탭·보고 상태는 남기지 않는다. `createWorkflowDocument`에 선택 `opts(folderId,titlePrefix)`를 추가했고, 운영 호출은 그대로다. 검증: `npm test` 25/25, 게시 검사 통과, Gemini **pass**(fingerprint `c8dd5592d9f59cedeb2bc6887cefc93f85af0a661dd0dd7e854deddfe7a87654`).
+- 브라우저 접근 확인(2026-12-07): 실행 중인 Chrome은 회사 Workspace 프로필로 로그인되어 있었다(창 제목 기준). Orca computer-use는 Windows에서 백그라운드 키 입력을 지원하지 않아 사용자 창을 앞으로 가져와야 한다. 바인딩 스크립트에 코드를 반영하는 것은 운영 배포이므로 실행하지 않았다.
 - 실제 API 호출과 Docs/Slides 출력: 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
 
 ## 로드맵
