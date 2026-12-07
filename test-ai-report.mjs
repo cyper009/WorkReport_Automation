@@ -119,7 +119,10 @@ const items=[
   ['w1','2026-12-01','Gmail','수신','Park <park@vendor.example>','사양 회신','','PJT','설계','협력사 설비 사양 확정, 단가 협의 요청 (park@vendor.example)',3,0,'','검토완료',''],
   ['w2','2026-12-02','Gmail','발신','lee@corp.example','견적 송부','','PJT','구매','최종 견적 송부 및 금액 확인 요청',1,0,'','검토완료','']];
 settings.AI_PROVIDER='OFF';settings.AI_SEND_BODY='TRUE';reset();
-assert.equal(ctx.reportSummaryText(items,'WEEKLY'),ctx.workflowReportSummary(items));assert.equal(fetches.length,0);
+assert.equal(ctx.reportSummaryText(items,'WEEKLY'),ctx.workflowReportSummary(items));
+// Rule summary: removed addresses/links leave no empty brackets ("요청 ()").
+const ruleText=ctx.workflowReportSummary(items);assert(!/\(\s*\)|\[\s*\]/.test(ruleText)&&ruleText.includes('단가 협의 요청'));
+assert.equal(ctx.reportCleanLine('도면 재송부 요청 (qa@vendor.example)'),'도면 재송부 요청');assert.equal(ctx.reportCleanLine('자료 공유 [https://example.com/a] 및 확인 ( , )'),'자료 공유 및 확인');assert.equal(ctx.reportCleanLine('금액 (2건) 확인'),'금액 (2건) 확인');assert.equal(fetches.length,0);
 settings.AI_PROVIDER='ANTHROPIC';reset();
 replies=[msg({groups:[{index:0,bullets:[{text:'협력사 설비 사양 확정\n및 단가 협의 진행',ids:['g0-0']},{text:'근거 없는 문장',ids:['w1']}]},{index:1,bullets:[{text:'다른 Task id 인용',ids:['g0-0']}]},{index:7,bullets:[{text:'없는 그룹',ids:['g0-0']}]}]})];
 const weeklyText=ctx.reportSummaryText(items,'WEEKLY'),blocks=weeklyText.split('\n\n');
