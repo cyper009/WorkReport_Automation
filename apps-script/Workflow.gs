@@ -77,3 +77,18 @@ function generateWeeklyNow(){manualPeriodReport('WEEKLY');}
 function generateMonthlyNow(){manualPeriodReport('MONTHLY');}
 function resolveWorkflowMail(){requireAdmin();const u=SpreadsheetApp.getUi(),p=u.prompt('발송 결과 정리','작업키,SENT 또는 RETRY (보낸메일 확인 후)',u.ButtonSet.OK_CANCEL);if(p.getSelectedButton()!==u.Button.OK)return;const parts=p.getResponseText().split(','),action=parts.pop().trim().toUpperCase(),key=parts.join(',').trim();if(!['SENT','RETRY'].includes(action))throw Error('SENT 또는 RETRY');locked(()=>{const state=workflowState(key);if(state.mail!=='SENDING')throw Error('발송 결과 확인 대기 상태가 아닙니다.');state.mail=action==='SENT'?'SENT':'READY';delete state.error;saveWorkflowState(key,state);log('메일 상태 정리',key+' / '+action);if(action==='RETRY'){if(state.kind==='DAILY')dailyCollectionJob(state.referenceDate,key);else if(['WEEKLY','MONTHLY'].includes(state.kind))periodReportJob(state.kind,state.referenceDate,key,new Date());else throw Error('작업 종류 확인 불가');}else if(['WEEKLY','MONTHLY'].includes(state.kind)){const period=workflowReportPeriod(state.kind,state.referenceDate,new Date(),state);upsertWorkflowReport(key,state.kind,period,state);}});}
 function workflowScheduler(){try{locked(()=>{const now=new Date(),s=day(now),time=Number(Utilities.formatDate(now,TZ,'HHmm'));if(!working(s))return;const jobs=[];if(time>=1300&&lastWeekWorking(s)){const p=weekPeriod(s);jobs.push(()=>periodReportJob('WEEKLY',s,'WEEKLY:'+p.start,now));}if(time>=1300&&lastWorking(s))jobs.push(()=>periodReportJob('MONTHLY',s,'MONTHLY:'+s.slice(0,7),now));if(time>=1800)jobs.push(()=>dailyCollectionJob(s,'DAILY:'+s));jobs.forEach(job=>{try{job();}catch(e){log('프로세스 작업 오류',e);}});});}catch(e){log('프로세스 스케줄 오류',e);throw e;}}
+// 검증 전용(편집기에서 실행): 메일·보고서 탭·보고 상태를 기록하지 않고, 비공개 위치(REPORT_TEST_FOLDER_ID 또는 실행 계정 내 드라이브 최상위)에 '[검증]' 문서를 만든다.
+// 기본은 합성 업무 자료라 실제 업무 내용이 AI로 전송되지 않는다. source='SHEET'은 업무 탭의 해당 기간 자료를 쓴다.
+function previewSyntheticItems(period){const p=workflowProject(),d=period.start;return [
+ ['preview:1',d,'Gmail','수신','Vendor <qa@vendor.example>','[검증] 설비 사양 회신','',p,'[검증] 설계 검토','협력사에서 설비 사양서 2차본을 회신함. 전원 사양 220V 확정, 설치 공간 도면은 다음 주 금요일까지 재송부 요청 (qa@vendor.example)',3,0,'','',''],
+ ['preview:2',d,'Google Chat','','users/0','[검증] 견적 협의','',p,'[검증] 구매','최종 견적 금액 확인 요청 접수. 예산 내 진행 가능 여부 검토 후 회신 예정',1.5,0,'','',''],
+ ['preview:3',d,'Calendar','','','[검증] 주간 점검 회의','',p,'[검증] 설계 검토','주간 점검 회의 진행. 사양 변경에 따른 일정 영향 없음으로 정리',1,0,'','','']];}
+function previewReportNoMail(type,s,source){
+ requireAdmin();requireWorkflowDocs();if(!['WEEKLY','MONTHLY'].includes(type))throw Error('WEEKLY 또는 MONTHLY');
+ const now=new Date(),ref=day(s?date(s):now),period=workflowReportPeriod(type,ref,now,{}),items=source==='SHEET'?reportWorkItems(period.start,period.end,now):previewSyntheticItems(period);
+ const folderId=String(cfg().REPORT_TEST_FOLDER_ID||'').trim()||DriveApp.getRootFolder().getId(),url=createWorkflowDocument(type,period,items,now,{folderId,titlePrefix:'[검증] '});
+ const id=(String(url).match(/\/d\/([\w-]+)/)||[])[1],access=id?String(DriveApp.getFileById(id).getSharingAccess()):'확인 불가';
+ const result=type+' '+period.start+'~'+period.end+' / '+(source==='SHEET'?'시트':'합성')+' '+items.length+'건 / 공유 '+access;log('보고서 검증(메일 없음)',result);console.log(result+'\n'+url);return {url,access,count:items.length};
+}
+function previewWeeklyNoMail(){return previewReportNoMail('WEEKLY','','SYNTHETIC');}
+function previewMonthlyNoMail(){return previewReportNoMail('MONTHLY','','SYNTHETIC');}

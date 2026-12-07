@@ -109,14 +109,15 @@ function applyWeeklyReportHeader(body,c){
  years.forEach((line,i)=>{if(existing[i]){const p=existing[i];p.setText((String(p.getType())==='LIST_ITEM'?'':'- ')+line);previous=p;}else{const anchor=previous||ps.find(p=>/^\s*기\s*간\s*[:：]/.test(p.getText()))||ps.slice(-1)[0];const p=insertWeeklyHeaderParagraph(body,'- '+line,anchor,null,null);if(attributes)p.setAttributes(attributes);previous=p;}});
  for(let i=existing.length-1;i>=years.length;i--)existing[i].removeFromParent();
 }
-function createWorkflowDocument(type,period,items,now){
- if(type==='MONTHLY')return createWorkflowMonthlySlides(period,items,now);
- const c=cfg(),template=workflowTemplate(type);if(!template||!c.REPORT_FOLDER_ID)throw Error('보고서 Docs/DOCX 양식과 REPORT_FOLDER_ID 필요');
- const kind=type==='WEEKLY'?'주간보고':'월간보고',title=workflowName()+' '+kind+'_'+period.start+'_'+period.end;
- const folder=DriveApp.getFolderById(c.REPORT_FOLDER_ID),source=DriveApp.getFileById(template);let f;
+// opts(검증 전용): folderId는 저장 위치, titlePrefix는 제목 앞 표시. 운영 호출은 opts 없이 REPORT_FOLDER_ID를 쓴다.
+function createWorkflowDocument(type,period,items,now,opts){
+ if(type==='MONTHLY')return createWorkflowMonthlySlides(period,items,now,opts);
+ const c=cfg(),template=workflowTemplate(type),folderId=opts&&opts.folderId||c.REPORT_FOLDER_ID;if(!template||!folderId)throw Error('보고서 Docs/DOCX 양식과 REPORT_FOLDER_ID 필요');
+ const kind=type==='WEEKLY'?'주간보고':'월간보고',title=(opts&&opts.titlePrefix||'')+workflowName()+' '+kind+'_'+period.start+'_'+period.end;
+ const folder=DriveApp.getFolderById(folderId),source=DriveApp.getFileById(template);let f;
  if(source.getMimeType()==='application/vnd.google-apps.document')f=source.makeCopy(title,folder);
  else if(source.getMimeType()==='application/vnd.openxmlformats-officedocument.wordprocessingml.document'){
-  const result=Drive.Files.create({name:title,mimeType:'application/vnd.google-apps.document',parents:[c.REPORT_FOLDER_ID]},source.getBlob(),{fields:'id',supportsAllDrives:true});f=DriveApp.getFileById(result.id);
+  const result=Drive.Files.create({name:title,mimeType:'application/vnd.google-apps.document',parents:[folderId]},source.getBlob(),{fields:'id',supportsAllDrives:true});f=DriveApp.getFileById(result.id);
  }else throw Error('주간/월간 양식은 Google Docs 또는 DOCX여야 합니다. Slides 양식은 MONTHLY_DOC_TEMPLATE_ID에 사용할 수 없습니다.');
  try{
   const d=DocumentApp.openById(f.getId()),body=d.getBody(),actual=reportSummaryText(items,type);
@@ -153,11 +154,11 @@ function monthlySlideTexts(elements){
  });return out;
 }
 function monthlyBodySlots(slide){return monthlySlideTexts(slide.getPageElements()).filter(t=>t.asString().includes('{{BODY}}'));}
-function createWorkflowMonthlySlides(period,items,now){
- const c=cfg();if(!c.MONTHLY_TEMPLATE_ID||!c.REPORT_FOLDER_ID)throw Error('월간 Slides: MONTHLY_TEMPLATE_ID와 REPORT_FOLDER_ID 필요');
+function createWorkflowMonthlySlides(period,items,now,opts){
+ const c=cfg(),folderId=opts&&opts.folderId||c.REPORT_FOLDER_ID;if(!c.MONTHLY_TEMPLATE_ID||!folderId)throw Error('월간 Slides: MONTHLY_TEMPLATE_ID와 REPORT_FOLDER_ID 필요');
  const source=DriveApp.getFileById(c.MONTHLY_TEMPLATE_ID),mime=source.getMimeType();if(mime!=='application/vnd.google-apps.presentation')throw Error('MONTHLY_TEMPLATE_ID에는 변환이 완료된 Google Slides 양식 ID를 입력하세요.');
- const end=period.end<day(now)?period.end:day(now),title=workflowName()+' 월간보고_'+period.start+'_'+end;
- const f=source.makeCopy(title,DriveApp.getFolderById(c.REPORT_FOLDER_ID));let stage='Slides 열기';
+ const end=period.end<day(now)?period.end:day(now),title=(opts&&opts.titlePrefix||'')+workflowName()+' 월간보고_'+period.start+'_'+end;
+ const f=source.makeCopy(title,DriveApp.getFolderById(folderId));let stage='Slides 열기';
  try{
   const p=SlidesApp.openById(f.getId());stage='MT 표 채우기';
   if(typeof fillMonthlyLayout==='function'&&fillMonthlyLayout(p,period,items,now)){p.saveAndClose();return f.getUrl();}

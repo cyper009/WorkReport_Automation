@@ -108,4 +108,15 @@ ctx.createWorkflowDocument('WEEKLY',ctx.weeklyReportPeriod('2026-11-26',now),mon
 text='{{TITLE}}\n{{BODY}}\n{{NEXT}}';ctx.DocumentApp.openById=()=>({getBody:()=>body,saveAndClose(){}});ctx.createWorkflowDocument('WEEKLY',ctx.weeklyReportPeriod('2026-11-26',now),monthlyItems,now);assert.match(text,/주간보고/);assert.ok(!/집계기간|기준시각|대상 2건|합계 4h/.test(text));assert.ok(!/IX\.|4h \(2건\)/.test(text));assert.equal((text.match(/설계 검토 진행/g)||[]).length,1);assert.ok(!text.includes('{{BODY}}'));assert.ok(!text.includes('안녕하세요'));
 ctx.DocumentApp.openById=()=>{throw Error('conversion inaccessible');};assert.throws(()=>ctx.createWorkflowDocument('WEEKLY',ctx.weekPeriod('2026-11-25'),[],now),/conversion/);assert.equal(trashed,true);
 assert.ok(tableStyles.some(s=>s.cell==='1:0'&&s.bold&&cells['1:0'].slice(s.a,s.b+1)==='구현'));assert.ok(tokenStyles.some(([a,b,bold])=>bold&&text.slice(a,b+1)==='구현'));
-console.log('PASS: single-project mapped-only eligibility, holiday week/month timing, selected-only sync, 24h validation, manual rows, mail retry/dedup, report reuse, monthly Docs sample and cleanup');
+// Verification preview: private folder + title prefix, no mail, no 보고서 row/state, synthetic items by default.
+const copies=[];ctx.DocumentApp.openById=()=>({getBody:()=>({findText:()=>null,getTables:()=>[workTable,issues],getParagraphs:()=>paragraphs}),saveAndClose(){}});
+ctx.DriveApp={getRootFolder:()=>({getId:()=>'my-drive-root'}),getFolderById:id=>({id}),getFileById:id=>id==='doc1'?{getSharingAccess:()=>'PRIVATE'}:{getMimeType:()=>'application/vnd.google-apps.document',makeCopy:(title,folder)=>{copies.push({title,folder:folder.id});return {getId:()=>'doc1',getUrl:()=>'https://example.com/document/d/doc1/edit',setTrashed(){}};}}};
+ctx.createWorkflowDocument('WEEKLY',ctx.weekPeriod('2026-11-25'),monthlyItems,now);assert.deepEqual(copies.at(-1),{title:'PROJECT_A 주간보고_2026-11-23_2026-11-29',folder:'folder'});
+const sentBefore=sent.length,reportRows=JSON.stringify(data.보고서),propsBefore=JSON.stringify(props);
+const preview=ctx.previewReportNoMail('WEEKLY','2026-11-26');
+assert.equal(preview.url,'https://example.com/document/d/doc1/edit');assert.equal(preview.access,'PRIVATE');assert.equal(preview.count,3);
+assert.equal(copies.at(-1).folder,'my-drive-root');assert.ok(copies.at(-1).title.startsWith('[검증] PROJECT_A 주간보고_'));assert.ok(cells['1:0'].includes('[검증] 설계 검토'));
+assert.equal(sent.length,sentBefore);assert.equal(JSON.stringify(data.보고서),reportRows);assert.equal(JSON.stringify(props),propsBefore);
+settings.REPORT_TEST_FOLDER_ID='test-folder';ctx.previewReportNoMail('WEEKLY','2026-11-26');assert.equal(copies.at(-1).folder,'test-folder');delete settings.REPORT_TEST_FOLDER_ID;
+assert.throws(()=>ctx.previewReportNoMail('DAILY'),/WEEKLY 또는 MONTHLY/);
+console.log('PASS: single-project mapped-only eligibility, holiday week/month timing, selected-only sync, 24h validation, manual rows, mail retry/dedup, report reuse, monthly Docs sample and cleanup, mail-free private verification preview');
