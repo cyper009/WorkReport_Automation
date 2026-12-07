@@ -104,7 +104,17 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
   - 결과적으로 이관 변경 전체의 교차 검토가 끝났다(2/2 포함).
 - 메일 없는 검증 경로 추가(2026-12-07, 커밋 `7111828`): `previewWeeklyNoMail`/`previewMonthlyNoMail`(Workflow.gs)은 합성 업무 3건으로 `[검증]` Docs/Slides를 `REPORT_TEST_FOLDER_ID` 또는 실행 계정 내 드라이브 최상위에 만든다. 메일·보고서 탭·보고 상태는 남기지 않는다. `createWorkflowDocument`에 선택 `opts(folderId,titlePrefix)`를 추가했고, 운영 호출은 그대로다. 검증: `npm test` 25/25, 게시 검사 통과, Gemini **pass**(fingerprint `c8dd5592d9f59cedeb2bc6887cefc93f85af0a661dd0dd7e854deddfe7a87654`).
 - 브라우저 접근 확인(2026-12-07): 실행 중인 Chrome은 회사 Workspace 프로필로 로그인되어 있었다(창 제목 기준). Orca computer-use는 Windows에서 백그라운드 키 입력을 지원하지 않아 사용자 창을 앞으로 가져와야 한다. 바인딩 스크립트에 코드를 반영하는 것은 운영 배포이므로 실행하지 않았다.
-- 실제 API 호출과 Docs/Slides 출력: 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
+- 실제 검증 (2026-12-07, 사용자 결정: 시트 사본, 합성 자료만 AI 전송, 키는 사용자 직접 입력). Orca 내장 브라우저를 회사 계정으로 사용했다.
+  - 운영 스크립트(사본 시점) 비교: 대부분 `010e783`과 일치한다. `Workflow.gs`·`WorkflowDocs.gs`는 미리보기 이전 버전이다. `Entry.html`은 이전 이미지별 Project 선택 버전(c4a3ceb)이고, `ManualWork.html`도 이전 변형이다. 서버 코드와 맞지 않는 기존 불일치로 판단했고, 수정하지 않았다.
+  - 운영 로그(사본에 복사됨): 2026-12-06 `AI 연결 확인` 성공, 2026-12-07 `프로세스 스케줄 오류: 잠금 시간초과` 2회. 원인은 미확인.
+  - 사본: 내 드라이브(공유 폴더 기본값을 변경), 같은 사람과 공유 해제. 스크립트 속성은 복사되지 않았고 트리거는 0개다. `BOOK_ID`를 사본으로 설정하고 `Workflow.gs`·`WorkflowDocs.gs`만 `7111828`로 교체했다.
+  - 주간: `previewWeeklyNoMail` 2회 실행, 각각 `[검증]` Docs(PRIVATE)가 생성되었다.
+    - 1회차는 키 미등록으로 규칙 요약을 썼다.
+    - 2회차는 실제 Anthropic 호출이 **HTTP 400 "credit balance is too low"**로 거부되어 규칙 요약을 썼다. 키 인증은 통과(401 아님)한 것이다.
+    - 문서 형식(Task 제목 굵게·`• ` 문장·이슈표)은 정상이다. AI 문장 품질은 **미검증**이다.
+  - 월간: `previewMonthlyNoMail`이 MT 표 채우기 단계에서 `SMARTSHEET_TOKEN 필요`로 실패했다(AI 호출 전, 생성 사본은 휴지통). 사본에 Smartsheet 토큰이 없기 때문이다.
+  - 관찰: 규칙 요약은 이메일을 지우며 `()`를 남긴다(예: "재송부 요청 ()"). 기존 규칙 요약의 사소한 결함이다.
+- 실제 API 호출과 Docs/Slides 출력(이전 기록): 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
 
 ## 로드맵
 
