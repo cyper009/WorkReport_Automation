@@ -98,6 +98,11 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
 - 기존 일·주·월 AI 초안(`aiReport`, `⟦AI초안⟧` 차단, 월간 섹션 자리표시자)은 메뉴에 없는 승인 호환 함수 경로에만 남는다. 현재 운영 흐름에는 일일 보고서가 없고 일일 메일은 수집 알림뿐이다.
 - 검증: `npm test` 25/25(`test-ai-report.mjs` 10번 항목 추가: OFF 동일성, 형식·마스킹·원래 ID 미전송, Task별 근거 검증·부분 대체, 401·근거 없음 전체 대체, 본문 미전송 모드, `AI_MAX_ITEMS` 상한), 게시 검사 78개 통과, 협업 테스트 12개 통과. 실제 Docs/Slides 출력과 실제 API 호출은 미검증.
 - 교차 검토(Gemini): 패킷이 180KB를 넘어 둘로 나눴다. 2/2(Code.gs 메뉴·수집 훅, Drive/Chat flush, WorkbookSetup, AI_REPORTING.md) **pass**, 지적 없음. 1/2(AiReport.gs `aiTaskSummary`, WorkflowDocs.gs, MonthlyLayout.gs, test-ai-report.mjs)는 **시간 초과로 미완료**(fingerprint `3e52013490f8bb62c0ffe15849eb85dcac5772633cb6ff5583a155378e4ba5c3`). 규칙상 자동 재시도하지 않았고, 이 부분은 검토 대기다.
+- 후속 검토 (2026-12-07, Cyper_Business 인계 요청): 기본 제한 시간 180초가 원인이라 스크립트의 `--timeout 540`을 사용하고 1/2를 다시 나눴다.
+  - 1b(MonthlyLayout.gs, test-ai-report.mjs) **pass**, fingerprint `f6cb8d14fa162ea9a4b49554ad6679344cf6754d880f0117b62e1dab798466a9`.
+  - 1a(AiReport.gs, WorkflowDocs.gs) 1차는 changes_requested(fingerprint `74a4421e…`). 지적 ① 업무요약을 9열이 아닌 10열로 써야 한다, ② `AI_STARTED`가 실행 간에 남는다. 둘 다 오탐으로 판단했다. ① `rows('업무')`의 `workRecord`가 논리 인덱스 6에 빈 값을 넣어 `r[9]`=물리 9열(업무요약)이다. ② Apps Script는 실행마다 전역을 새로 평가한다. Code.gs를 포함해 반박 근거와 함께 재검토한 결과 **pass**, fingerprint `c590df6e05bbedc723362446427803542fdb6ab3c1f96860f408abb5a2bd281d`. 코드는 바꾸지 않았다.
+  - 결과적으로 이관 변경 전체의 교차 검토가 끝났다(2/2 포함).
+- 실제 API 호출과 Docs/Slides 출력: 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
 
 ## 로드맵
 
