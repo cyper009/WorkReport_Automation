@@ -129,8 +129,12 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
     - 결과: `[검증]` 문서(PRIVATE)가 생성되었다. Task 제목은 굵게, `• ` 문장으로 표시되고 `()`·메일 주소는 없다.
     - 같은 실행의 로그는 `AI 보고 요약 실패 … HTTP 400 credit balance is too low`였다. 문서 문장은 규칙 요약이며, 토큰 사용량(`AI TASK` 행)은 없다.
     - 사용자는 크레딧 오류가 해제되었다고 보고했지만, API는 여전히 거부했다. 재시도하지 않았다.
-  - 월간 `{{BODY}}` 전용·AI OFF 검증은 실행 직전 Google 본인 인증(재로그인) 요구로 중단되었다. 미실행 상태다.
-  - 사본 `Workflow.gs`에 진단 함수(`diag*`)가 남아 있다. 재로그인 후 저장소 `Workflow.gs`로 되돌려야 한다.
+  - 월간 `{{BODY}}` 전용·AI OFF 검증: 처음에는 Google 본인 인증(재로그인) 요구로 중단되었다. 사용자가 재로그인한 뒤 실행했다.
+    - 방법: 합성 비공개 Slides 양식(제목 상자 + `{{BODY}}` 상자 하나)을 만들었다. 실행 안에서만 `cfg`를 감싸 `MONTHLY_TEMPLATE_ID`를 이 양식으로, `AI_PROVIDER=OFF`로 바꾸고 `previewMonthlyNoMail`을 실행했다.
+    - 설정 탭은 바꾸지 않았으므로 복원할 것이 없다. 일반 양식이라 `fillMonthlyLayout`이 `loadSS` 전에 false를 반환해 Smartsheet를 호출하지 않았다.
+    - 결과: `[검증]` Slides(PRIVATE)가 Task별 2장으로 생성되었다. 자리표시자(`{{MONTH}}`·`{{START}}`·`{{END}}`)가 치환되었고, Task 제목은 굵게, `• ` 문장으로 표시된다. 로그에는 `보고서 검증(메일 없음)` 행만 있고 AI 행은 없다(AI 호출 없음).
+    - MT 표 배치와 AI 문장 생성은 계속 **미검증**이다.
+  - 정리: 사본 `Workflow.gs`를 저장소 버전으로 되돌리고 저장했다. 새로고침 후 `diag` 문자열이 없는 것을 확인했다. 검증 산출물(합성 양식 2개, 결과 Docs·Slides)은 증빙으로 남겼다.
 - 실제 API 호출과 Docs/Slides 출력(이전 기록): 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
 
 ## 로드맵
