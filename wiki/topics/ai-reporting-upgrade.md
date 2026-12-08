@@ -134,6 +134,7 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
     - 설정 탭은 바꾸지 않았으므로 복원할 것이 없다. 일반 양식이라 `fillMonthlyLayout`이 `loadSS` 전에 false를 반환해 Smartsheet를 호출하지 않았다.
     - 결과: `[검증]` Slides(PRIVATE)가 Task별 2장으로 생성되었다. 자리표시자(`{{MONTH}}`·`{{START}}`·`{{END}}`)가 치환되었고, Task 제목은 굵게, `• ` 문장으로 표시된다. 로그에는 `보고서 검증(메일 없음)` 행만 있고 AI 행은 없다(AI 호출 없음).
     - MT 표 배치와 AI 문장 생성은 계속 **미검증**이다.
+  - 크레딧 충전 후 재실행(2026-12-08 19:06, 사용자 보고: 크레딧 충전): 같은 합성 주간 양식으로 `previewWeeklyNoMail`을 1회 실행했다(실행 내 `AI_PROVIDER`=ANTHROPIC 확인). 문서는 생성되었지만 API는 여전히 **HTTP 400 credit balance is too low**를 반환해 규칙 요약을 썼다. 재시도하지 않았다. 추정 원인: 충전한 조직·워크스페이스가 키가 속한 곳과 다르거나, 잔액 반영이 지연된 것. 미확인이다.
   - 정리: 사본 `Workflow.gs`를 저장소 버전으로 되돌리고 저장했다. 새로고침 후 `diag` 문자열이 없는 것을 확인했다. 검증 산출물(합성 양식 2개, 결과 Docs·Slides)은 증빙으로 남겼다.
 - 실제 API 호출과 Docs/Slides 출력(이전 기록): 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
 
