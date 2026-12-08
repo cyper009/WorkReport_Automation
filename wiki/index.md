@@ -10,6 +10,6 @@
 
 ## 미해결 질문
 
-- AI 요약 시범 운영: 회사는 보안 승인·Vertex를 지원하지 않음(사용자 보고). 개인 Claude/GPT API 키 사용의 회사 규정 적합성, 실제 품질·토큰 사용량은 미검증. ([ai-reporting-upgrade](topics/ai-reporting-upgrade.md))
+- AI 요약 시범 운영: 회사는 보안 승인·Vertex를 지원하지 않음(사용자 보고). 개인 Claude/GPT API 키 사용의 회사 규정 적합성, 실제 품질·토큰 사용량은 미검증(2026-12-08 기준 Anthropic API가 여전히 크레딧 부족 400 반환). DOCX 주간 양식의 새 변환 문서가 회사 민감 콘텐츠 경고와 함께 `DocumentApp.openById`로 열리지 않음 — 관리자 정책 확인 필요. ([ai-reporting-upgrade](topics/ai-reporting-upgrade.md))
 
 - Codex 실제 사용 한도 도달 → Claude 인계는 실제 한도 상황에서 검증되지 않았다. ([agent-collaboration](topics/agent-collaboration.md))
