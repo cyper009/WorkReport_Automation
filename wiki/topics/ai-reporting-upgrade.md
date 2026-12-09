@@ -171,6 +171,12 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
   - 실제 Apps Script 실행(탭 생성·텍스트 서식·행 삭제, 메뉴 표시)과 실제 AI 호출(크레딧 부족 400 상태)은 확인하지 못했다.
   - 운영 반영(코드 붙여넣기·저장)은 사용자가 해야 한다. `AiReport.gs`·`Workflow.gs`·`WorkflowDocs.gs`·`MonthlyLayout.gs`·`Code.gs` 5개 파일이다.
 - 주의: 같은 기간을 메뉴로 다시 생성하면 관리자가 고친 요약 문장도 교체된다(문서에 명시).
+- 원래 체크아웃 동기화(2026-12-09, 사용자 승인 A안):
+  - 확인 결과 원래 체크아웃(`live-version-baseline`)은 `f2575ec` 이후 독자 수정이 없었다. git 상태가 깨끗하고, 11-25 이후 수정 파일이 없으며, `appsscript.json`도 동일했다. 차이는 작업 브랜치의 후속 커밋 때문이었다.
+  - 폴더 통째 복사는 하지 않았다. worktree의 `.git` 파일이 원래 `.git` 디렉터리를 덮을 위험과 중복 커밋 위험이 있기 때문이다.
+  - 대신 실운영 기준점에 태그 `live-version-baseline-2026-11-24`(=`f2575ec`)를 만들고, 원래 체크아웃에서 `git merge --ff-only cyper009/feat-three-agent-collaboration`을 실행했다.
+  - 원래 체크아웃에서 `npm test` 25/25와 게시 검사를 통과했다. `apps-script`·테스트 내용은 worktree와 같다(CRLF 차이 제외). 무시 대상 로컬 파일(메모 `*.md`, `build.mjs`, `patch-*.mjs`, `schema.json`, `output/`)은 그대로 남았다.
+  - 이후 두 폴더는 같은 커밋을 가리킨다. 한 폴더에서만 수정하고 다른 폴더는 `--ff-only`로 따라가게 한다.
 
 ## 로드맵
 
