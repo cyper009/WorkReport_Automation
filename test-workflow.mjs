@@ -75,13 +75,32 @@ assert.equal(weeklyDocs.length,1);assert.deepEqual(Array.from(data.보고서.at(
 assert.deepEqual(JSON.parse(JSON.stringify(ctx.workflowReportPeriod('WEEKLY','2026-11-26',new ClockDate(),{url:'legacy'}))),{start:'2026-11-23',end:'2026-11-29'});
 settings.MONTHLY_TEMPLATE_ID='slides';settings.MONTHLY_DOC_TEMPLATE_ID='ignored';assert.equal(ctx.workflowTemplate('MONTHLY'),'slides');delete settings.MONTHLY_TEMPLATE_ID;assert.equal(ctx.workflowTemplate('MONTHLY'),undefined);
 // Scheduler uses Korea time, weekly/monthly last working days, independent failures.
-const jobs=[];ctx.periodReportJob=(type,s,key)=>jobs.push([type,s,key]);ctx.dailyCollectionJob=(s,key)=>jobs.push(['DAILY',s,key]);
+const realPeriodJob=ctx.periodReportJob;const jobs=[];ctx.periodReportJob=(type,s,key)=>jobs.push([type,s,key]);ctx.dailyCollectionJob=(s,key)=>jobs.push(['DAILY',s,key]);
 clock='2026-11-26T03:59:00Z';ctx.workflowScheduler();assert.equal(jobs.length,0);
 clock='2026-11-26T04:00:00Z';ctx.workflowScheduler();assert.deepEqual(jobs.map(j=>j[0]),['WEEKLY','MONTHLY']);
 jobs.length=0;clock='2026-11-26T09:00:00Z';ctx.workflowScheduler();assert.deepEqual(jobs.map(j=>j[0]),['WEEKLY','MONTHLY','DAILY']);
 jobs.length=0;clock='2026-11-27T09:00:00Z';ctx.workflowScheduler();assert.equal(jobs.length,0);
 for(const d of ['2026-11-28','2026-11-29','2026-11-30']){clock=d+'T09:00:00Z';ctx.workflowScheduler();assert.equal(jobs.length,0,'휴무일 자동 수집/보고서/메일 중지: '+d);}
 clock='2026-11-26T09:00:00Z';ctx.periodReportJob=()=>{throw Error('Docs permissions');};ctx.workflowScheduler();assert.equal(jobs.at(-1)[0],'DAILY');
+// AI 요약: 12시에 보고서 작업보다 먼저 생성, 같은 보고서 키 사용. 보고서 생성 성공 후에만 해당 유형·기간 요약 삭제. OFF는 대기, 실패는 자동 재시도 없음.
+jobs.length=0;ctx.periodReportJob=(type,s,key)=>jobs.push([type,s,key]);const realAiJob=ctx.aiSummaryJob;ctx.aiSummaryJob=(type,s,key)=>jobs.push(['AI:'+type,s,key]);
+clock='2026-11-26T02:59:00Z';ctx.workflowScheduler();assert.equal(jobs.length,0);
+clock='2026-11-26T03:00:00Z';ctx.workflowScheduler();assert.deepEqual(jobs.map(j=>j[0]),['AI:WEEKLY','AI:MONTHLY']);
+jobs.length=0;clock='2026-11-26T04:00:00Z';ctx.workflowScheduler();assert.deepEqual(jobs.map(j=>j[0]),['AI:WEEKLY','AI:MONTHLY','WEEKLY','MONTHLY']);assert.equal(jobs[0][2],jobs[2][2]);assert.equal(jobs[1][2],jobs[3][2]);
+jobs.length=0;clock='2026-11-27T03:00:00Z';ctx.workflowScheduler();assert.equal(jobs.length,0);ctx.aiSummaryJob=realAiJob;
+const realItems=ctx.reportWorkItems,storeCalls=[];let aiProvider='OFF',storeFail=false;ctx.aiSettings=()=>({provider:aiProvider});ctx.reportWorkItems=()=>[work('ai','2026-12-01')];
+ctx.storeAiSummaries=(type,period,items)=>{storeCalls.push([type,period.start,period.end,items.length]);if(storeFail)throw Error('AI HTTP 400 credit');return 2;};
+const aiNow=new ClockDate('2026-12-31T03:00:00Z');ctx.aiSummaryJob('MONTHLY','2026-12-31','MONTHLY:2026-12',aiNow);assert.equal(storeCalls.length,0);assert.ok(!ctx.workflowState('AISUM:MONTHLY:2026-12').done,'OFF는 완료 처리하지 않음');
+aiProvider='ANTHROPIC';ctx.aiSummaryJob('MONTHLY','2026-12-31','MONTHLY:2026-12',aiNow);ctx.aiSummaryJob('MONTHLY','2026-12-31','MONTHLY:2026-12',aiNow);
+assert.deepEqual(JSON.parse(JSON.stringify(storeCalls)),[['MONTHLY','2026-12-01','2026-12-31',1]]);assert.equal(ctx.workflowState('AISUM:MONTHLY:2026-12').tasks,2);
+ctx.saveWorkflowState('WEEKLY:done',{url:'https://example.com/w'});ctx.aiSummaryJob('WEEKLY','2026-12-31','WEEKLY:done',aiNow);assert.equal(storeCalls.length,1);assert.equal(ctx.workflowState('AISUM:WEEKLY:done').skipped,'REPORT_EXISTS');
+storeFail=true;ctx.aiSummaryJob('WEEKLY','2026-12-31','WEEKLY:fail',aiNow);ctx.aiSummaryJob('WEEKLY','2026-12-31','WEEKLY:fail',aiNow);assert.equal(storeCalls.length,2,'실패 후 자동 재시도 없음');assert.match(ctx.workflowState('AISUM:WEEKLY:fail').error,/credit/);
+const deleted=[];ctx.deleteStoredAiSummaries=(type,period)=>{deleted.push([type,period.start,period.end]);return 1;};ctx.periodReportJob=realPeriodJob;
+ctx.createWorkflowDocument=()=>{throw Error('Docs blocked');};assert.throws(()=>ctx.periodReportJob('MONTHLY','2026-12-31','MONTHLY:del-fail',aiNow),/Docs blocked/);assert.equal(deleted.length,0,'생성 실패 시 요약 유지');
+ctx.createWorkflowDocument=()=>'https://example.com/m';ctx.periodReportJob('MONTHLY','2026-12-31','MONTHLY:del',aiNow);assert.deepEqual(JSON.parse(JSON.stringify(deleted)),[['MONTHLY','2026-12-01','2026-12-31']]);
+ctx.periodReportJob('MONTHLY','2026-12-31','MONTHLY:del',aiNow);assert.equal(deleted.length,1);
+ctx.deleteStoredAiSummaries=()=>{throw Error('sheet busy');};ctx.periodReportJob('WEEKLY','2026-12-31','WEEKLY:del-error',aiNow);assert.equal(ctx.workflowState('WEEKLY:del-error').url,'https://example.com/m');
+for(const k of ['aiSettings','storeAiSummaries','deleteStoredAiSummaries'])delete ctx[k];ctx.reportWorkItems=realItems;
 // Manual row input checks Project, task, date and hours before writes.
 ctx.imageSelectedTask=(p,k)=>{assert.equal(k,'task');return data.분류[0];};
 const p={date:'2026-11-25',project:'PROJECT_A',taskKey:'task',title:'수동업무',summary:'요약',hours:'1.5'};
@@ -118,5 +137,9 @@ assert.equal(preview.url,'https://example.com/document/d/doc1/edit');assert.equa
 assert.equal(copies.at(-1).folder,'my-drive-root');assert.ok(copies.at(-1).title.startsWith('[검증] PROJECT_A 주간보고_'));assert.ok(cells['1:0'].includes('[검증] 설계 검토'));
 assert.equal(sent.length,sentBefore);assert.equal(JSON.stringify(data.보고서),reportRows);assert.equal(JSON.stringify(props),propsBefore);
 settings.REPORT_TEST_FOLDER_ID='test-folder';ctx.previewReportNoMail('WEEKLY','2026-11-26');assert.equal(copies.at(-1).folder,'test-folder');delete settings.REPORT_TEST_FOLDER_ID;
+// Synthetic preview: AI 요약은 메모리에서만 쓰고 AI요약 탭을 읽거나 쓰지 않는다.
+ctx.storedAiSummaries=()=>{throw Error('preview must not read AI요약 tab');};ctx.aiTaskBullets=(items,type)=>[{project:'PROJECT_A',label:'[검증] 설계 검토',rows:[],bullets:['AI 검증 문장']}];
+ctx.previewReportNoMail('WEEKLY','2026-11-26');assert.ok(cells['1:0'].includes('[검증] 설계 검토\n• AI 검증 문장'));assert.ok(cells['1:0'].includes('[검증] 구매'));
+ctx.aiTaskBullets=()=>{throw Error('AI HTTP 400');};ctx.previewReportNoMail('WEEKLY','2026-11-26');assert.ok(!cells['1:0'].includes('AI 검증 문장'));delete ctx.aiTaskBullets;delete ctx.storedAiSummaries;
 assert.throws(()=>ctx.previewReportNoMail('DAILY'),/WEEKLY 또는 MONTHLY/);
-console.log('PASS: single-project mapped-only eligibility, holiday week/month timing, selected-only sync, 24h validation, manual rows, mail retry/dedup, report reuse, monthly Docs sample and cleanup, mail-free private verification preview');
+console.log('PASS: single-project mapped-only eligibility, holiday week/month timing, selected-only sync, 24h validation, manual rows, mail retry/dedup, report reuse, monthly Docs sample and cleanup, mail-free private verification preview, AI summary 12:00 job ordering/OFF wait/no retry/report-exists skip, delete after successful report only, preview in-memory AI summary');

@@ -74,8 +74,16 @@ function workflowReportSummary(items){
  items.forEach((r,index)=>{const label=reportTaskHeading(taskDisplay(r[8])),key=JSON.stringify([r[7],label]),g=groups.get(key)||{label,hours:0,count:0,facts:[]};g.hours+=r[10];g.count++;reportEvidenceSentences(r).map(text=>reportBusinessSentence(text,r)).filter(Boolean).forEach(text=>{const old=g.facts.find(f=>reportSimilarEvidence(f.text,text));if(old){if(String(textDate(r[1]))>old.date){old.text=text;old.date=String(textDate(r[1]));old.score=reportBusinessScore(text);}return;}g.facts.push({text,date:String(textDate(r[1])),index,score:reportBusinessScore(text)});});groups.set(key,g);});
  return [...groups.values()].map(g=>{const facts=[],remaining=g.facts.slice();while(facts.length<3&&remaining.length){remaining.sort((a,b)=>reportSelectionScore(b,facts)-reportSelectionScore(a,facts)||b.date.localeCompare(a.date)||a.index-b.index);facts.push(remaining.shift());}facts.sort((a,b)=>reportBusinessRole(a.text)-reportBusinessRole(b.text)||a.date.localeCompare(b.date)||a.index-b.index);return g.label+'\n'+(facts.length?facts.map(f=>'• '+reportShortenFact(f.text,160)).join('\n'):'• 세부 업무요약 확인 필요');}).join('\n\n');
 }
-// AI_PROVIDER가 켜져 있으면 근거가 검증된 AI 문장을 쓰고, 꺼져 있거나 실패하면 규칙 요약을 쓴다. 형식은 동일하다.
-function reportSummaryText(items,type){if(typeof aiTaskSummary==='function'){try{const text=aiTaskSummary(items,type);if(text)return text;}catch(e){log('AI 보고 요약 실패',type+': '+String(e&&e.message||e).slice(0,300));}}return workflowReportSummary(items);}
+// 보고서 실적란은 Apps Script가 만든다(AI 호출 없음). AI요약 탭에 같은 유형·기간·Project·Task의 저장 요약이 있으면 그 문장을, 없으면 규칙 요약을 쓴다. 형식은 동일하다.
+// stored(검증 전용)를 넘기면 탭 대신 그 목록 [{project,label,text}]을 쓴다.
+function reportStoredLines(text){return String(text||'').split(/\r?\n/).map(l=>l.replace(/^\s*[•·\-*]\s*/,'').replace(/\s+/g,' ').trim()).filter(Boolean).slice(0,5).map(l=>l.slice(0,300));}
+function reportSummaryText(items,type,period,stored){
+ let list=stored||[];
+ if(!stored&&period&&typeof storedAiSummaries==='function'){try{list=storedAiSummaries(type,period);}catch(e){log('AI 요약 읽기 실패',type+': '+String(e&&e.message||e).slice(0,300));list=[];}}
+ if(!list.length||!items.length)return workflowReportSummary(items);
+ const groups=new Map();items.forEach(r=>{const label=reportTaskHeading(taskDisplay(r[8])),key=JSON.stringify([r[7],label]),g=groups.get(key)||{project:String(r[7]||'').trim(),label,rows:[]};g.rows.push(r);groups.set(key,g);});
+ return [...groups.values()].map(g=>{const hit=list.find(x=>String(x.project||'').trim()===g.project&&String(x.label||'').trim()===g.label),lines=hit?reportStoredLines(hit.text):[];return lines.length?g.label+'\n'+lines.map(t=>'• '+t).join('\n'):workflowReportSummary(g.rows);}).join('\n\n');
+}
 function formatReportTaskHeadings(text,start,summary){
  const value=String(summary);if(!value.length)return;text.setBold(start,start+value.length-1,false);if(!value.includes('\n• '))return;
  let offset=0,heading=true;value.split('\n').forEach(line=>{if(!line.trim())heading=true;else if(heading){text.setBold(start+offset,start+offset+line.length-1,true);heading=false;}offset+=line.length+1;});
@@ -121,7 +129,7 @@ function createWorkflowDocument(type,period,items,now,opts){
   const result=Drive.Files.create({name:title,mimeType:'application/vnd.google-apps.document',parents:[folderId]},source.getBlob(),{fields:'id',supportsAllDrives:true});f=DriveApp.getFileById(result.id);
  }else throw Error('주간/월간 양식은 Google Docs 또는 DOCX여야 합니다. Slides 양식은 MONTHLY_DOC_TEMPLATE_ID에 사용할 수 없습니다.');
  try{
-  const d=DocumentApp.openById(f.getId()),body=d.getBody(),actual=reportSummaryText(items,type);
+  const d=DocumentApp.openById(f.getId()),body=d.getBody(),actual=reportSummaryText(items,type,period,opts&&opts.summaries);
   if(type==='WEEKLY')applyWeeklyReportHeader(body,c);
   const end=period.end<day(now)?period.end:day(now);
   const tokenBody=body.findText('\\{\\{BODY\\}\\}');
@@ -162,11 +170,11 @@ function createWorkflowMonthlySlides(period,items,now,opts){
  const f=source.makeCopy(title,DriveApp.getFolderById(folderId));let stage='Slides 열기';
  try{
   const p=SlidesApp.openById(f.getId());stage='MT 표 채우기';
-  if(typeof fillMonthlyLayout==='function'&&fillMonthlyLayout(p,period,items,now)){p.saveAndClose();return f.getUrl();}
+  if(typeof fillMonthlyLayout==='function'&&fillMonthlyLayout(p,period,items,now,opts&&opts.summaries)){p.saveAndClose();return f.getUrl();}
   stage='본문 자리표시자 검색';const slides=p.getSlides(),matches=[];
   slides.forEach((slide,index)=>monthlyBodySlots(slide).forEach(text=>matches.push({slide,index,text})));
   if(matches.length!==1||matches[0].text.asString().trim()!=='{{BODY}}')throw Error('월간 Slides 양식의 본문 텍스트 상자(또는 표 셀) 한 곳에 {{BODY}}만 입력하세요. 기존 샘플 실적은 제거하세요.');
-  const actual=reportSummaryText(items,'MONTHLY'),blocks=actual.split(/\n\n/).filter(Boolean),anchor=matches[0],pages=[anchor.slide];
+  const actual=reportSummaryText(items,'MONTHLY',period,opts&&opts.summaries),blocks=actual.split(/\n\n/).filter(Boolean),anchor=matches[0],pages=[anchor.slide];
   // Duplicate before replacing any tokens so every content page inherits the template.
   for(let i=1;i<blocks.length;i++){const slide=anchor.slide.duplicate();slide.move(anchor.index+i);pages.push(slide);}
   const values={'{{TITLE}}':title,'{{START}}':period.start,'{{END}}':end,'{{MONTH}}':Number(period.start.slice(5,7))+'월','{{DATE}}':day(now),'{{PROJECT_NAME}}':workflowName(),'{{NEXT}}':'관리자 작성','{{ISSUES}}':'관리자 검토 필요'};

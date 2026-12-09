@@ -80,9 +80,9 @@ function monthlyPreviousManual(period){
 function monthlyMemberNames(c){const out=[],seen=new Set();for(const raw of [c.PROJECT_MEMBERS,c.INTERX_PROJECT_MEMBERS])for(const value of String(raw||'').split(/[,;\n]+/)){const name=value.trim(),key=name.replace(/\s+/g,'');if(name&&!seen.has(key)){seen.add(key);out.push(name);}}return out.join(', ');}
 function monthlyKeywords(items){return [...new Set(items.map(r=>reportTaskHeading(taskDisplay(r[8]))))].join('\n')||'-';}
 function monthlySetSummary(cell,summary){const text=monthlySetCell(cell,summary);if(!String(summary||'').trim())return;text.getTextStyle().setBold(false);let offset=0;summary.split('\n\n').forEach(block=>{const title=block.split('\n')[0];if(block.includes('\n• '))text.getRange(offset,offset+title.length).getTextStyle().setBold(true);offset+=block.length+2;});}
-function fillMonthlyLayout(p,period,items,now){
+function fillMonthlyLayout(p,period,items,now,stored){
  const matches=monthlyCandidates(p);if(!matches.length)return false;
- const c=cfg(),anchor=monthlyChooseSlide(matches,period,c.MONTHLY_TEMPLATE_SLIDE_NUMBER),remote=loadSS(c.SMARTSHEET_SOURCE_ID),snapshot=monthlyRemoteSnapshot(remote,c),previous=monthlyPreviousManual(period),summary=reportSummaryText(items,'MONTHLY'),blocks=summary.split('\n\n'),chunks=[];let chunk='';
+ const c=cfg(),anchor=monthlyChooseSlide(matches,period,c.MONTHLY_TEMPLATE_SLIDE_NUMBER),remote=loadSS(c.SMARTSHEET_SOURCE_ID),snapshot=monthlyRemoteSnapshot(remote,c),previous=monthlyPreviousManual(period),summary=reportSummaryText(items,'MONTHLY',period,stored),blocks=summary.split('\n\n'),chunks=[];let chunk='';
  // Only the generated copy is cleaned. Never modify the source template or previous reports.
  const removedBefore=matches.filter(x=>x.index<anchor.index).length;matches.filter(x=>x!==anchor).forEach(x=>x.slide.remove());anchor.index-=removedBefore;
  // Preserve all summarized facts across continuation pages; no truncation.

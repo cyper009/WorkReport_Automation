@@ -138,6 +138,40 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
   - 정리: 사본 `Workflow.gs`를 저장소 버전으로 되돌리고 저장했다. 새로고침 후 `diag` 문자열이 없는 것을 확인했다. 검증 산출물(합성 양식 2개, 결과 Docs·Slides)은 증빙으로 남겼다.
 - 실제 API 호출과 Docs/Slides 출력(이전 기록): 이 PC에는 clasp와 Google 로그인 정보가 없고, API 키는 Apps Script 스크립트 속성에만 있다. 로컬에서 실행할 수 없어 **미검증**이다. 시트에서 사용자가 직접 실행해야 한다(AI_REPORTING.md 시범 운영 절차 1~5).
 
+## AI 요약 저장과 보고서 생성 분리 (2026-12-09)
+
+- 요청(사용자): AI 요약은 Apps Script가 연결된 Sheet에 저장하고, 실제 주간·월간 보고서는 AI가 아닌 Apps Script가 생성한다. 보고서 생성 후에는 요약을 삭제한다.
+- 사용자 결정(질문 응답):
+  - 생성 시점: 자동과 수동 메뉴를 모두 둔다.
+  - 보고서: 저장 요약을 쓰고, 없으면 규칙 요약을 쓴다.
+  - 삭제: 주간·월간 요약만 지운다. 일일 요약은 업무 탭 `업무요약` 열에 계속 보관하며, 기존 업무 행 AI 요약(`aiFlushWorkSummaries`)이 이를 맡는다.
+- 구현:
+  - `AiReport.gs`:
+    - `aiTaskBullets`(Task별 근거 검증 문장)를 분리했다.
+    - `AI요약` 탭(유형·시작·종료·Project·Task·요약·업무건수·생성시각)을 추가했다. 시작·종료 열은 텍스트 서식이다.
+    - `storeAiSummaries`는 AI 결과가 준비된 뒤 같은 유형·기간 행을 교체하고, 실패하면 기존 행을 유지한다.
+    - `storedAiSummaries`·`deleteStoredAiSummaries`를 추가했다.
+  - `WorkflowDocs.gs`:
+    - `reportSummaryText(items,type,period,stored)`는 AI를 호출하지 않는다. 같은 유형·기간·Project·Task의 저장 문장(줄마다 `• `, 최대 5줄)을 쓰고, 없거나 빈 Task는 규칙 요약을 쓴다. 저장 요약이 전혀 없으면 기존 규칙 출력과 같다.
+    - `opts.summaries`는 검증 전용으로, 탭 대신 이 목록을 쓴다.
+  - `Workflow.gs`:
+    - 스케줄러는 주/월말 근무일 12시 이후 `aiSummaryJob`을 보고서 작업보다 먼저 실행하며, 같은 보고서 키를 쓴다.
+    - AI가 OFF면 대기한다. 실패는 1회만 시도하고 자동 재시도하지 않는다(크레딧 보호). 보고서가 이미 있으면 건너뛴다.
+    - `periodReportJob`은 문서 URL을 저장한 뒤에만 `clearAiSummaries`로 해당 유형·기간을 지운다. 삭제 오류는 로그만 남긴다.
+    - 수동 메뉴 `generateWeeklyAiSummary`/`generateMonthlyAiSummary`를 추가했다.
+    - 합성 미리보기는 AI 요약을 메모리에서만 쓴다.
+  - `Code.gs`: `수동 실행 · 재처리` 메뉴에 두 항목을 추가했다.
+  - `MonthlyLayout.gs`: `fillMonthlyLayout`이 5번째 인자로 저장 요약을 전달받는다.
+- 검증:
+  - `npm test` 25/25 통과(`test-ai-report.mjs` 11번, `test-workflow.mjs` AI 요약 작업·삭제·미리보기 추가). 게시 검사도 통과했다.
+  - Gemini 교차 검토는 2개 패킷 모두 **pass**, 지적 없음(1/2 fingerprint `8dc117faccdfe652a57eed3a87e4e44fbf50d0a803f8c8e769582eb44253e2bd`, 2/2 `8e783cfa62fc6660099643fb4712150d05bb370330b1abbfaf14b5954e2acb61`).
+  - `Code.gs` 메뉴 2줄은 패킷 크기 제한으로 검토 패킷에서 제외했다. 이 부분은 미검토이며, 요청서에 변경 내용을 명시했다.
+  - 검토 실행 시 Windows cp949 인코딩 오류가 있어 `PYTHONUTF8=1`로 실행했다.
+- 미검증:
+  - 실제 Apps Script 실행(탭 생성·텍스트 서식·행 삭제, 메뉴 표시)과 실제 AI 호출(크레딧 부족 400 상태)은 확인하지 못했다.
+  - 운영 반영(코드 붙여넣기·저장)은 사용자가 해야 한다. `AiReport.gs`·`Workflow.gs`·`WorkflowDocs.gs`·`MonthlyLayout.gs`·`Code.gs` 5개 파일이다.
+- 주의: 같은 기간을 메뉴로 다시 생성하면 관리자가 고친 요약 문장도 교체된다(문서에 명시).
+
 ## 로드맵
 
 | 단계 | 내용 | 완료 기준 |

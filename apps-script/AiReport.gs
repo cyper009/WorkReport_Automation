@@ -246,14 +246,21 @@ function aiMonthlyText(w, out, known, omitted) {
     '【이슈·리스크】', risks.length ? aiBullets(risks) : '- 없음', '', '【다음 달 계획】', next.length ? aiBullets(next) : '- 없음', '',
     '【공수】', aiHoursTable(w) + aiOmitted(omitted)].join('\n');
 }
-// ---------- 주간 Docs·월간 Slides 실적란 (Workflow 흐름) ----------
+// ---------- 주간·월간 Task별 AI 요약 (Workflow 흐름) ----------
+// 보고서 생성은 AI를 호출하지 않는다. 이 요약은 storeAiSummaries로 AI요약 탭에 저장되거나 검증 미리보기에서만 쓰인다.
 // 출력 형식은 workflowReportSummary와 같다: "Task\n• 문장" 블록을 빈 줄로 구분. 서식(굵게)·Slides 분할이 이 형식에 의존한다.
-// 근거 id가 맞는 문장만 쓰며, AI 문장이 없는 Task는 해당 Task만 규칙 요약을 쓴다. 전부 실패하면 오류를 내 호출부가 규칙 요약으로 대체한다.
+// 근거 id가 맞는 문장만 쓰며, AI 문장이 없는 Task는 해당 Task만 규칙 요약을 쓴다. 전부 실패하면 오류를 낸다.
 function aiTaskSummary(items, type) {
+  const list = aiTaskBullets(items, type);
+  if (!list) return null;
+  return list.map(x => x.bullets.length ? x.label + '\n' + x.bullets.map(t => '• ' + t).join('\n') : workflowReportSummary(x.rows)).join('\n\n');
+}
+// Task 묶음별 근거 검증된 AI 문장. [{project,label,rows,bullets}] (bullets가 빈 Task는 근거 있는 AI 문장 없음). OFF·업무 없음이면 null, 전부 실패하면 오류.
+function aiTaskBullets(items, type) {
   const s = aiSettings();
   if (s.provider === 'OFF' || !items.length) return null;
   const groups = [], byKey = new Map();
-  items.forEach(r => { const label = reportTaskHeading(taskDisplay(r[8])), key = JSON.stringify([r[7], label]); let g = byKey.get(key); if (!g) { g = {label, rows: []}; byKey.set(key, g); groups.push(g); } g.rows.push(r); });
+  items.forEach(r => { const label = reportTaskHeading(taskDisplay(r[8])), key = JSON.stringify([r[7], label]); let g = byKey.get(key); if (!g) { g = {project: String(r[7] || ''), label, rows: []}; byKey.set(key, g); groups.push(g); } g.rows.push(r); });
   const chosen = new Set(items.slice().sort((x, y) => (Number(y[10]) || 0) - (Number(x[10]) || 0) || textDate(x[1]).localeCompare(textDate(y[1]))).slice(0, s.maxItems));
   const known = groups.map(() => new Set());
   const payload = {type, groups: groups.map((g, gi) => ({index: gi, task: aiMask(g.label, s).slice(0, 120), items: g.rows.filter(r => chosen.has(r)).map((r, n) => {
@@ -271,7 +278,47 @@ function aiTaskSummary(items, type) {
   if (!bullets.size) throw Error('AI 결과 검증 실패: 근거 있는 Task 요약 없음');
   const fallback = groups.length - bullets.size;
   if (fallback) log('AI 보고 요약', type + ': Task ' + fallback + '개는 규칙 요약 사용');
-  return groups.map((g, gi) => bullets.has(gi) ? g.label + '\n' + bullets.get(gi).map(t => '• ' + t).join('\n') : workflowReportSummary(g.rows)).join('\n\n');
+  return groups.map((g, gi) => ({project: g.project, label: g.label, rows: g.rows, bullets: bullets.get(gi) || []}));
+}
+
+// ---------- 주간·월간 AI 요약 저장 (AI요약 탭) ----------
+// AI 호출은 이 단계에서만 한다. 보고서 생성(Apps Script)은 저장된 요약을 읽기만 하고, 생성에 성공하면 해당 기간 요약을 삭제한다.
+// 일일 요약은 업무 탭의 업무요약 열(aiFlushWorkSummaries)에 계속 보관한다.
+const AI_SUMMARY_TAB = 'AI요약';
+const AI_SUMMARY_HEADERS = ['유형', '시작', '종료', 'Project', 'Task', '요약', '업무건수', '생성시각'];
+function aiSummarySheet(create) {
+  const ss = book(); let s = ss.getSheetByName(AI_SUMMARY_TAB);
+  if (!s && create) { s = ss.insertSheet(AI_SUMMARY_TAB); s.getRange(1, 1, 1, AI_SUMMARY_HEADERS.length).setValues([AI_SUMMARY_HEADERS]); s.setFrozenRows(1); }
+  return s;
+}
+function aiSummaryValues(s) { return s && s.getLastRow() > 1 ? s.getRange(2, 1, s.getLastRow() - 1, AI_SUMMARY_HEADERS.length).getValues() : []; }
+function aiSummarySamePeriod(r, type, period) { return String(r[0]).trim() === type && textDate(r[1]) === period.start && textDate(r[2]) === period.end; }
+// 보고서용: 해당 유형·기간의 저장 요약 [{project,label,text}]. 탭이 없으면 빈 목록.
+function storedAiSummaries(type, period) {
+  return aiSummaryValues(aiSummarySheet(false)).filter(r => aiSummarySamePeriod(r, type, period))
+    .map(r => ({project: String(r[3] || '').trim(), label: String(r[4] || '').trim(), text: String(r[5] || '')}));
+}
+function deleteStoredAiSummaries(type, period) {
+  const s = aiSummarySheet(false), values = aiSummaryValues(s); let n = 0;
+  for (let i = values.length - 1; i >= 0; i--) if (aiSummarySamePeriod(values[i], type, period)) { s.deleteRow(i + 2); n++; }
+  return n;
+}
+// AI를 호출해 Task별 요약을 저장한다. 같은 유형·기간의 기존 요약은 새 결과가 준비된 뒤에 교체한다. 반환값: 저장한 Task 수.
+function storeAiSummaries(type, period, items) {
+  if (!['WEEKLY', 'MONTHLY'].includes(type)) throw Error('WEEKLY 또는 MONTHLY');
+  if (!items.length) throw Error('요약할 업무가 없습니다(Task·시간 입력 완료 업무 기준).');
+  const list = aiTaskBullets(items, type);
+  if (!list) throw Error('설정 탭의 AI_PROVIDER를 ANTHROPIC 또는 OPENAI로 바꾸세요.');
+  const chosen = list.filter(x => x.bullets.length), now = new Date();
+  deleteStoredAiSummaries(type, period);
+  if (chosen.length) {
+    const s = aiSummarySheet(true), row = s.getLastRow() + 1;
+    s.getRange(row, 2, chosen.length, 2).setNumberFormat('@'); // 시작·종료를 텍스트로 보관(시트 시간대와 무관하게 기간 비교)
+    s.getRange(row, 1, chosen.length, AI_SUMMARY_HEADERS.length)
+      .setValues(chosen.map(x => [type, period.start, period.end, x.project, x.label, x.bullets.map(t => '• ' + t).join('\n'), x.rows.length, now].map(literal)));
+  }
+  log('AI 요약 저장', type + ' ' + period.start + '~' + period.end + ' / Task ' + chosen.length + '개 (근거 없는 Task ' + (list.length - chosen.length) + '개는 보고서에서 규칙 요약)');
+  return chosen.length;
 }
 
 // ---------- 스크립트 속성 관리 ----------
