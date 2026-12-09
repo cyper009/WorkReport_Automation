@@ -178,6 +178,11 @@ Smartsheet 연동·주간보고·월간보고를 분석해 업그레이드 방�
   - 원래 체크아웃에서 `npm test` 25/25와 게시 검사를 통과했다. `apps-script`·테스트 내용은 worktree와 같다(CRLF 차이 제외). 무시 대상 로컬 파일(메모 `*.md`, `build.mjs`, `patch-*.mjs`, `schema.json`, `output/`)은 그대로 남았다.
   - 이후 두 폴더는 같은 커밋을 가리킨다. 한 폴더에서만 수정하고 다른 폴더는 `--ff-only`로 따라가게 한다.
 
+## 운영 반영 절차 정리 (2026-12-09)
+
+- 요청은 최신 `apps-script/` 파일을 실제 Google Sheet에 적용하기 위한 절차 정리다. `fbdc584`의 스크립트 13개·HTML 2개·매니페스트를 기준으로 중지·백업, 검증 사본, 운영 반영, 승인 후 재개, 복구 절차를 [설치 문서](../../docs/SETUP.md#기존-운영-google-sheet-업데이트)에 정리했다. 운영본 비교 기록의 HTML 2개 버전 차이와 주간 DOCX 변환 제약을 반영했다.
+- `npm.cmd test` 25/25 및 `node scripts/check-publish-files.mjs` 통과. 이번 작업은 절차 문서화이며 실제 운영 적용·메일·Smartsheet 쓰기·시간 트리거 및 최신 AI 요약의 계정 통합 검증은 미실행이다.
+
 ## 로드맵
 
 | 단계 | 내용 | 완료 기준 |
