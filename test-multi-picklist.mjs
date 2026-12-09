@@ -1,0 +1,15 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const ctx=vm.createContext({});for(const f of ['Code.gs','TaskRegistration.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx);
+let path;ctx.ssApi=p=>{path=p;return {};};ctx.loadSS('123');assert.match(path,/level=2/);assert.match(path,/include=objectValue/);
+const titles=['Task','A_Start','A_End','A_Time','WRA_EntryKey','Div.'];const columns=titles.map((title,i)=>({id:i+1,title,type:title==='Div.'?'MULTI_PICKLIST':title.startsWith('A_')&&title!=='A_Time'?'DATE':'TEXT_NUMBER'}));
+const source={id:10,parentId:9,cells:[{columnId:1,value:'설치'}]};const remote={columns,rows:[source]},entry=['work','2026-11-18','Manual','','','','P','IX.1 | 설치','요약',2,'검토완료'];ctx.date=()=>{};
+const payload=ctx.numberedTaskPayload(entry,source,remote,{SS_HOURS:'A_Time'},'WRA:book:work');const div=payload.cells.find(c=>c.columnId===6);
+assert.equal(div.value,undefined);assert.deepEqual(JSON.parse(JSON.stringify(div.objectValue)),{objectType:'MULTI_PICKLIST',values:['Act']});assert.equal(div.strict,true);
+assert.equal(payload.cells.find(c=>c.columnId===4).value,2);assert.equal(payload.cells.find(c=>c.columnId===1).value,'설치(1)');assert.equal(payload.siblingId,10);
+columns[5].type='PICKLIST';assert.equal(ctx.taskWriteCell(remote,'Div.','Act').value,'Act');columns[5].type='TEXT_NUMBER';assert.equal(ctx.taskWriteCell(remote,'Div.','Act').objectValue,undefined);columns[5].type='MULTI_PICKLIST';
+assert.match(String(ctx.taskSyncError(Error('HTTP 400: column 6 did not conform MULTI_PICKLIST'),remote)),/Div\. \[MULTI_PICKLIST/);
+const ordinary=Error('network disconnected');assert.equal(ctx.taskSyncError(ordinary,remote),ordinary);
+let posts=0;const sync=[];ctx.locked=f=>f();ctx.cfg=()=>({SMARTSHEET_SOURCE_ID:'123',SS_HOURS:'A_Time'});ctx.book=()=>({getId:()=>'book'});ctx.rows=n=>n==='분류'?[['10','P','IX.1 | 설치','','10']]:sync;ctx.loadSS=()=>remote;ctx.log=()=>{};ctx.hash=JSON.stringify;ctx.syncLog=(...v)=>sync.push(v);ctx.updateWbsCategorySheet=()=>{};
+ctx.ssApi=(p,method,items)=>{const row=items[0];if(method==='post'){posts++;const cell=row.cells.find(c=>c.columnId===6);if(cell?.value!==undefined||cell?.objectValue?.objectType!=='MULTI_PICKLIST'||!Array.isArray(cell.objectValue.values))throw Error('5536: column 6 MULTI_PICKLIST');const created={id:20,parentId:9,cells:row.cells};remote.rows.push(created);return {result:[created]};}if(method==='put')return {};throw Error('unexpected API');};
+ctx.registerLegacyApprovedTasks([entry]);assert.equal(posts,1);ctx.registerLegacyApprovedTasks([entry]);assert.equal(posts,1);assert.ok(sync.some(r=>r[3]==='완료'));
+console.log('PASS: level=2 metadata request, multi-picklist object payload, scalar types preserved, strict validation, named-column errors, real registration path and retry dedup');

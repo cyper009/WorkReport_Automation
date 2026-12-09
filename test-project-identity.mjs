@@ -1,0 +1,23 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const ctx=vm.createContext({console,Date});for(const f of ['Code.gs','TaskRegistration.gs','Wbs.gs','Workflow.gs','ProjectInput.gs','ImageInput.gs'])vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx);
+const fileName='KR0042-001_WBS',displayName='KR0042-001_Report Factory',config={SS_MODE:'WBS_DAILY',PROJECT_NAME:displayName,WORKING_MEMBER:'person@example.com',PROJECT_KEYWORDS:'Factory'},props={},validations={},tabs={};
+function make(name,data){return tabs[name]={data,getLastRow:()=>data.length,getLastColumn:()=>Math.max(...data.map(r=>r.length)),getRange(r,c,n=1,m=1){if(typeof r==='string')return {setDataValidation(rule){validations[r]=rule;}};const range={getValues:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>data[r-1+i]?.[c-1+j]??'')),getValue:()=>data[r-1]?.[c-1]??'',setValues(v){v.forEach((row,i)=>{data[r-1+i]??=[];row.forEach((value,j)=>data[r-1+i][c-1+j]=value);});return range;},clearContent(){for(let i=0;i<n;i++)for(let j=0;j<m;j++){data[r-1+i]??=[];data[r-1+i][c-1+j]='';}return range;},clearDataValidations(){return range;}};return range;}};}
+make('분류',[['TaskKey','Project','Task','keywords','row'],['1',fileName,'IX.1 | 설치(1)','','1']]);
+make('업무',[Array.from(ctx.workHeaders()),['unchanged-id','2026-11-20','Manual','','','설치 확인',displayName,'IX.1 | 설치','설치 확인 요청',2,0,'','stamp']]);
+make('전송원장',[['업무ID','업무일','Project','Task계열','원본TaskID','시간','그룹키','원격RowID','갱신시각','상태'],['unchanged-id','2026-11-20',fileName,'family','1',2,'stable-group','remote','stamp','완료']]);
+ctx.day=()=> '2026-11-20';ctx.cfg=()=>config;ctx.tab=n=>tabs[n];ctx.book=()=>({getSheetByName:n=>tabs[n]});ctx.log=()=>{};ctx.hash=JSON.stringify;
+ctx.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k],setProperty(k,v){props[k]=v;}})};
+ctx.SpreadsheetApp={newDataValidation:()=>({requireValueInList(values){this.values=values;return this;},setAllowInvalid(allow){this.allow=allow;return this;},build(){return {values:this.values,allow:this.allow};}})};
+const remote={name:fileName,columns:[{id:1,title:'WBS'},{id:2,title:'Task'}],rows:[{id:1,cells:[{columnId:1,value:'IX.1'},{columnId:2,value:'설치(1)'}]}]};
+const ledgerBefore=JSON.stringify(tabs.전송원장.data);ctx.updateWbsCategorySheet(remote,config);
+assert.equal(tabs.업무.data[1][0],'unchanged-id');assert.equal(tabs.업무.data[1][6],fileName);assert.equal(tabs.업무.data[1][7],'IX.1 | 설치');assert.equal(tabs.분류.data[1][1],fileName);assert.equal(JSON.stringify(tabs.전송원장.data),ledgerBefore);
+assert.deepEqual(Array.from(validations['G2:G10000'].values),[fileName]);assert.equal(validations['G2:G10000'].allow,false);
+assert.equal(ctx.workflowProject(),fileName);assert.equal(ctx.workflowName(),displayName);assert.equal(ctx.imageEntryProject(),fileName);assert.equal(ctx.getImageEntryContext().project,fileName);assert.equal(ctx.getManualWorkOptions().project,fileName);assert.equal(ctx.projectInputRules()[0].project,fileName);assert.equal(ctx.inferProject('Factory meeting'),fileName);
+ctx.snapshotTaskId=()=> '1';ctx.date=()=>new Date();ctx.validateWorkflowItems(ctx.rows('업무'));assert.equal(ctx.workflowSnapshot(ctx.rows('업무'))[0][6],fileName);
+ctx.updateWbsCategorySheet(remote,config);assert.equal(JSON.stringify(tabs.전송원장.data),ledgerBefore);
+const before=JSON.stringify(tabs.업무.data);tabs.전송원장.data[1][2]=displayName;assert.throws(()=>ctx.updateWbsCategorySheet(remote,config),/이미 전송된 Project/);assert.equal(JSON.stringify(tabs.업무.data),before);tabs.전송원장.data[1][2]=fileName;
+tabs.업무.data[1][6]='Other Project';assert.throws(()=>ctx.updateWbsCategorySheet(remote,config),/다른 Project/);tabs.업무.data[1][6]=fileName;
+assert.throws(()=>ctx.updateWbsCategorySheet({...remote,name:''},config),/WBS 파일명/);assert.throws(()=>ctx.updateWbsCategorySheet({...remote,name:'KR9999-999_Other'},config),/Project 코드가 다릅니다/);
+tabs.분류.data.push(['2','Other','IX.2 | 타 업무','','2']);assert.throws(()=>ctx.dataProjectName(),/하나여야/);tabs.분류.data.pop();
+config.SS_MODE='OTHER';assert.equal(ctx.dataProjectName(),displayName);
+console.log('PASS: WBS file identity across dropdown/category/forms/collection/sync, report display name retained, existing IDs/ledger untouched, repeat import, sent-name conflict and other-Project safeguards');

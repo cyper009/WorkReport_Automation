@@ -27,10 +27,10 @@ function chatSpaceNames(c) {
   if(names.some(x=>!/^spaces\/[A-Za-z0-9_-]+$/.test(x)))throw Error('Chat 공간 ID 형식은 spaces/AAAA... 입니다. URL 전체를 넣지 마세요.');
   return names;
 }
-function chatDateFilter(a,b) {
-  if(date(b)<date(a)||date(b)-date(a)>31*86400000)throw Error('수집기간은 최대 32일');
-  // API supports strict > and <. One millisecond overlap includes midnight; client checks the work date.
-  return 'createTime > "'+new Date(date(a).getTime()-1).toISOString()+'" AND createTime < "'+date(shift(b,1)).toISOString()+'"';
+function chatDateFilter(a,b,timeWindow) {
+  const window=collectionBounds(a,b,timeWindow);
+  // API supports strict > and <. Overlap includes the lower bound; client checks exact timestamps.
+  return 'createTime > "'+new Date(window.start.getTime()-1).toISOString()+'" AND createTime < "'+window.end.toISOString()+'"';
 }
 function chatCall(fn) {
   for(let attempt=0;attempt<4;attempt++) {
@@ -63,10 +63,10 @@ function collectChatPrompt() {
   const u=SpreadsheetApp.getUi(),p=u.prompt('Google Chat 수집기간','YYYY-MM-DD,YYYY-MM-DD',u.ButtonSet.OK_CANCEL);
   if(p.getSelectedButton()!==u.Button.OK)return;
   const [a,b]=p.getResponseText().split(',').map(x=>x.trim());
-  locked(()=>{if(String(cfg().CHAT_ENABLED).toUpperCase()!=='TRUE')throw Error('CHAT_ENABLED를 TRUE로 설정하세요.');collectChat(a,b);});
+  locked(()=>{if(String(cfg().CHAT_ENABLED).toUpperCase()!=='TRUE')throw Error('CHAT_ENABLED를 TRUE로 설정하세요.');collectChat(a,b);flushAiSummaries();});
 }
-function collectChat(a,b) {
-  const c=chatInputConfig(),names=chatSpaceNames(c),filter=chatDateFilter(a,b),limit=Number(c.CHAT_MAX_MESSAGES||1000),rules=projectInputRules();
+function collectChat(a,b,timeWindow) {
+  const window=collectionBounds(a,b,timeWindow),c=chatInputConfig(),names=chatSpaceNames(c),filter=chatDateFilter(a,b,timeWindow),limit=Number(c.CHAT_MAX_MESSAGES||1000),rules=projectInputRules();
   if(!Number.isInteger(limit)||limit<1||limit>5000)throw Error('CHAT_MAX_MESSAGES는 1~5000 정수');
   const seen=new Set(rows('업무').map(r=>r[0]));let added=0;const started=Date.now();
   try {
@@ -83,7 +83,7 @@ function collectChat(a,b) {
           const base='chat:'+m.name;
           if(!m.name||!m.createTime||m.deleteTime)return;
           const when=new Date(m.createTime);if(!Number.isFinite(when.getTime()))throw Error('Chat 메시지 날짜 오류');
-          const d=day(when);if(d<a||d>b)return;
+          const d=day(when);if(when<window.start||when>=window.end)return;
           const content=String(m.text||m.formattedText||'').trim();if(!content)return;
           const targets=projects.filter(project=>!seen.has(inputProjectId(base,project)));if(!targets.length)return;
           if(added+targets.length>limit)throw Error('Chat 신규 수집 상한 도달. CHAT_MAX_MESSAGES를 조정하거나 기간을 나눠 재실행하세요.');
@@ -97,7 +97,7 @@ function collectChat(a,b) {
         token=page.nextPageToken;
       }while(token);
     });
-    log('Chat 수집',a+' ~ '+b+' / 신규 '+added+'건 / 공간 '+spaces.length+'개');
+    log('Chat 수집',window.start.toISOString()+' ~ '+window.end.toISOString()+' (종료 미포함) / 신규 '+added+'건 / 공간 '+spaces.length+'개');
     return added;
   }catch(e){log('Chat 수집 오류','신규 '+added+'건까지 등록 / '+String(e));throw e;}
 }

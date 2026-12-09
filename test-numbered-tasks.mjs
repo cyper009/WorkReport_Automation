@@ -6,8 +6,13 @@ assert.equal(c.nextTaskName(remote.rows[0],remote,1),'설계(1)');remote.rows.pu
 let entries=[['work1','2026-11-17','Gmail','','','','P','IX.1 | 설계','내용',2,'검토완료']];const cats=[['1','P','IX.1 | 설계','','1']],sync=[],calls=[];let refresh=0,uncertain=false;
 c.locked=f=>f();c.cfg=()=>({SMARTSHEET_SOURCE_ID:'123',SS_HOURS:'A_Time'});c.approvedEntries=()=>entries;c.rows=n=>n==='분류'?cats:sync;c.book=()=>({getId:()=> 'book'});c.loadSS=()=>remote;c.date=x=>new Date(x);c.hash=x=>JSON.stringify(x);c.log=()=>{};c.updateWbsCategorySheet=()=>refresh++;c.syncLog=(...r)=>{const i=sync.findIndex(x=>x[0]===r[0]);if(i<0)sync.push(r);else sync[i]=r;};
 c.ssApi=(path,method,payload)=>{calls.push({path,method,payload});if(method==='post'&&path.endsWith('/rows')){const p=payload[0],row={id:100+calls.length,parentId:9,cells:p.cells};remote.rows.push(row);if(uncertain){uncertain=false;throw Error('connection lost after server commit');}return {result:[row]};}if(method==='put')return {};throw Error('unexpected call');};
-c.registerApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,1);assert.equal(remote.rows.at(-1).cells[0].value,'설계(5)');assert.equal(calls[0].payload[0].siblingId,1);assert.equal(calls[0].payload[0].cells.find(x=>x.columnId===4).value,2);
-c.registerApprovedTasks();c.registerApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,1);
-entries.push(['work2','2026-11-18','Gmail','','','','P','IX.1 | 설계','내용',3,'검토완료']);uncertain=true;assert.throws(()=>c.registerApprovedTasks(),/connection lost/);c.registerApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,2);assert.equal(remote.rows.at(-1).cells[0].value,'설계(6)');assert(refresh>=3);
-entries[0][9]=4;c.registerApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,2);assert(calls.some(x=>x.method==='put'&&x.payload[0].cells.some(v=>v.columnId===4&&v.value===4)));
-console.log('PASS: suffix stripping, same-parent max+1, original untouched, approved hours/date, entry-key retry dedup including uncertain commit, update existing, category refresh');
+c.registerLegacyApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,1);assert.equal(remote.rows.at(-1).cells[0].value,'설계(5)');assert.equal(calls[0].payload[0].siblingId,1);assert.equal(calls[0].payload[0].cells.find(x=>x.columnId===4).value,2);
+c.registerLegacyApprovedTasks();c.registerLegacyApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,1);
+entries.push(['work2','2026-11-18','Gmail','','','','P','IX.1 | 설계','내용',3,'검토완료']);uncertain=true;assert.throws(()=>c.registerLegacyApprovedTasks(),/connection lost/);c.registerLegacyApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,2);assert.equal(remote.rows.at(-1).cells[0].value,'설계(6)');assert(refresh>=3);
+entries[0][9]=4;c.registerLegacyApprovedTasks();assert.equal(calls.filter(x=>x.method==='post').length,2);assert(calls.some(x=>x.method==='put'&&x.payload[0].cells.some(v=>v.columnId===4&&v.value===4)));
+entries.push(['unselected','2026-11-18','Manual','','','','P','IX.1 | 설계','대기',1,'검토완료']);
+const selected=['selected','2026-11-18','Manual','','','','P','IX.1 | 설계','선택',1,'검토완료'];
+c.registerLegacyApprovedTasks([selected]);assert.equal(calls.filter(x=>x.method==='post').length,3);
+assert(remote.rows.some(r=>r.cells.some(v=>v.columnId===5&&v.value==='WRA:book:selected')));
+assert(!remote.rows.some(r=>r.cells.some(v=>v.columnId===5&&v.value==='WRA:book:unselected')));
+console.log('PASS: suffix stripping, same-parent max+1, original untouched, approved hours/date, entry-key retry dedup including uncertain commit, update existing, category refresh, selected override excludes other approvals');

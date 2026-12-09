@@ -8,6 +8,7 @@
 !/apps-script/
 !/apps-script/*.gs
 !/apps-script/Entry.html
+!/apps-script/ManualWork.html
 !/apps-script/appsscript.json
 !/docs/
 !/docs/**
@@ -16,6 +17,23 @@
 !/test*.mjs
 !/.github/
 !/.github/**
+# Three-agent collaboration (rules, templates, tests, wiki)
+!/AGENTS.md
+!/CLAUDE.md
+!/GEMINI.md
+!/collaboration/
+!/collaboration/**
+!/tests/
+!/tests/**
+!/wiki/
+!/wiki/**
+
+# Local AI credentials, writer lock and review state (never publish)
+.ai-work/
+CLAUDE.local.md
+.claude/settings.local.json
+.gemini/
+**/__pycache__/
 
 **/node_modules/
 **/.env*
